@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.claude/settings.local.json
+.claude/worktrees/
+# Video is large and belongs to whichever project made it. madreel's own tests
+# write theirs under pytest's temporary folder.
+*.mp4
+*.avi
+*.mov

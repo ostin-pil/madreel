@@ -1,0 +1,25 @@
+# Prose gate for madreel's user-facing docs. Scope and the enabled rules come
+# from .prose-mint.toml, so a local `prose-mint bulk` walk and CI agree.
+#
+# The action lives in the public plugin marketplace repo, pinned to main, as
+# klin's does. If prose-mint's action changes, this job is where it shows.
+name: prose
+on:
+  pull_request:
+jobs:
+  prose:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ostin-pil/claude-plugins/prose-mint@main
+        with:
+          strict: "true"
+          # These docs wrap at ~80 columns, so hard-wrap stays off in
+          # .prose-mint.toml. A PR body renders single newlines as breaks, so
+          # it is scanned with the built-in ruleset instead.
+          pr-body-config: "default"

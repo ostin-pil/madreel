@@ -1,0 +1,16 @@
+# core.autocrlf is true on the development machine, and CI runs on Linux. Pin LF
+# so the checkout, the tests and the gates all agree.
+* text=auto
+
+*.py       text eol=lf
+*.md       text eol=lf
+*.json     text eol=lf
+*.jsonl    text eol=lf
+*.toml     text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.lock     text eol=lf
+*.txt      text eol=lf
+*.srt      text eol=lf
+.gitignore text eol=lf
+LICENSE    text eol=lf

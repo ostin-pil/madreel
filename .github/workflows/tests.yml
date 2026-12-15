@@ -1,0 +1,82 @@
+# Test gate for madreel. The suite is the whole correctness gate: there is no
+# compile step, and nothing in it reaches a network, a credential store or
+# Godot. The cut tests run ffmpeg for real on synthetic captures.
+#
+# The prose gate (structural-tell linting of the docs) is a separate workflow,
+# prose.yml.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  pytest:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        # Windows is where madreel is developed, and where the cut's working
+        # folder trick (a bare subtitles file name, so no drive colon reaches
+        # the filter) matters. The credential store also differs per platform.
+        # ffmpeg is not installed here, so the cut tests skip on this runner
+        # and run on Linux.
+        include:
+          - os: windows-latest
+            python-version: "3.13"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - name: Install madreel and pytest
+        # The checkout, not a published wheel, so the gate tests the PR's code.
+        run: pip install . pytest
+      - name: Run the suite
+        env:
+          # Where ffmpeg was installed, the cut tests must run, not skip.
+          MADREEL_REQUIRE_FFMPEG: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: python -m pytest tests -q -rs
+
+  # A wheel that drops a subpackage passes every test above, because the suite
+  # imports the source tree. klin shipped such a wheel for several releases. So
+  # build from a clean tree and start the installed command outside it.
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build a wheel from a clean tree
+        run: |
+          rm -rf build dist
+          pip install build
+          python -m build --wheel
+      - name: Every package must be in it
+        run: |
+          python - <<'PY'
+          import glob, sys, zipfile
+          names = set(zipfile.ZipFile(sorted(glob.glob("dist/*.whl"))[-1]).namelist())
+          need = [
+              "madreel/cli.py",
+              "madreel/capture.py",
+              "madreel/cut.py",
+              "madreel/track/__init__.py",
+              "madreel/track/youtube.py",
+              "madreel/track/steam.py",
+          ]
+          missing = [n for n in need if n not in names]
+          if missing:
+              print("missing from the wheel: %s" % ", ".join(missing))
+              sys.exit(1)
+          print("wheel carries all %d required files" % len(need))
+          PY
+      - name: An installed madreel must start
+        run: |
+          pip install dist/*.whl
+          cd /tmp && madreel --help > /dev/null && madreel --version

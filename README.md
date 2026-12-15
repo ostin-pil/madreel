@@ -1,0 +1,320 @@
+# madreel
+
+Cut marketing video from game builds, vertical and horizontal, and track which
+videos bring wishlists.
+
+A small game's short-video marketing is a numbers game: three to five posts a
+week for two months, each testing one hook, judged on completion and tracked
+wishlists rather than views. madreel makes the posting a script and an hour of
+choosing. It records a scripted run from a Godot build, cuts it to both shapes
+with captions, a seamless loop and an end card, keeps a ledger of every video
+posted, reads back how each one did, and ranks the hooks by wishlists per view.
+
+madreel holds no game content. Each game repository that uses it carries a
+manifest saying what madreel may do there, and everything madreel writes (the
+captures, the cuts, the ledger, the metrics) stays in that repository.
+
+## Status
+
+v0.1. Capture, cut, ledger, YouTube and Steam tracking, and the report work
+and are tested, and capture and cut were run against a real Godot 4.8. Upload
+is not built yet (see [Upload](#upload)), and neither is a TikTok adapter (see
+[TikTok](#tiktok)).
+
+## Install
+
+```
+uv tool install git+https://github.com/ostin-pil/madreel
+```
+
+The name `madreel` is free on PyPI and will be claimed by the first release.
+madreel needs `ffmpeg` and `ffprobe` on the PATH (with libass, which every
+common build has), and Godot 4 for `capture`. It finds each one from an
+environment variable first (`MADREEL_FFMPEG`, `MADREEL_FFPROBE`,
+`MADREEL_GODOT`), so no manifest has to name where a program is installed.
+
+```
+madreel check      # the manifest, and where ffmpeg, ffprobe and Godot are
+```
+
+## The manifest
+
+Every game repository holds one `.claude/madreel-manifest.md`. Copy
+[examples/madreel-manifest.md](examples/madreel-manifest.md) and edit it. madreel
+reads its fenced YAML block, and the prose around the block is for people.
+
+The `allow` list says what madreel may do in that repository:
+
+| verb | what it may do |
+|---|---|
+| `capture` | run Godot to record a scripted run into `paths.captures` |
+| `cut` | write videos into `paths.cuts` |
+| `ledger` | write `paths.ledger` |
+| `track` | read YouTube and Steam data and append to `paths.metrics` |
+| `report` | read the ledger and the metrics |
+
+A verb left out is refused, with the manifest's path in the message. The
+manifest is committed, often publicly, so madreel refuses one that holds a path
+on someone's machine (a drive letter, `/Users/`, `/home/`, `~/`) or names the
+Godot binary.
+
+## Capture
+
+```
+madreel capture showcase
+```
+
+A run is a scene in the game that plays a scripted camera path and calls
+`get_tree().quit()` when it is done. The manifest names it:
+
+```yaml
+runs:
+  showcase:
+    scene: res://capture/showcase.tscn
+    seconds: 40                        # a cap, passed as --quit-after
+    resolution: 1920x1080
+    format: avi                        # or ogv, from Godot 4.5
+    args: ["--capture-run=showcase"]   # read in the game with OS.get_cmdline_user_args()
+```
+
+madreel starts Godot with `--write-movie` and `--fixed-fps 30`, so every frame
+renders at an exact time step whatever the machine's speed, and two takes of
+the same run match. With `godot.export` set, it records from an exported build
+instead of the editor binary.
+
+Godot 4.8 ignores `--resolution` when it writes a movie and records at the
+project's window size. madreel therefore sets the size the way Godot reads it:
+an `override.cfg` beside project.godot (or the exported build) with the
+`window_width_override` and `window_height_override` settings, removed when the
+run ends. If the project already has an `override.cfg`, madreel refuses rather
+than edit it. After the run it reads the movie back and warns if the size is
+not the one asked for.
+
+Each capture gets a sidecar JSON with the run, the scene, the game's commit and
+whether its tree was dirty, and the movie's sha256. That commit follows the
+video into the ledger.
+
+## Cut
+
+```
+madreel cut marketing/captures/showcase-20261215-222232.avi \
+    --name pov-01 --hook strangest-frame --format pov \
+    --captions pov-01.txt --start 4 --length 22
+```
+
+One capture in, two videos out:
+
+| shape | size | for |
+|---|---|---|
+| `vertical` | 1080x1920 | TikTok, Instagram Reels, YouTube Shorts |
+| `horizontal` | 1920x1080 | YouTube videos, the Steam trailer |
+
+`--shape vertical` or `--shape horizontal` makes one. Both are H.264 and AAC at
+30 fps, with the index at the front of the file, which is what every platform
+above accepts.
+
+**Captions** come from a text file and are burned in with libass. An `.srt` file
+works, and so does madreel's plain format, one caption a line with times from
+the start of the cut:
+
+```
+# start  end   text
+0        2.5   POV: you have five minutes
+2.5      6     to take the television back
+0:06     0:09  which version?\nA or B
+```
+
+On a vertical cut the captions sit in the upper third, clear of the platform's
+own caption, buttons and progress bar. On a horizontal one they sit along the
+bottom. A caption that starts after the cut ends is left out with a warning.
+
+**The loop.** A vertical cut's last half second fades into its own first frame,
+so a viewer who watches twice sees no seam. The cut plays the window from 0.5 s
+to its end and cross-fades the tail into the window's first 0.5 s, so it comes
+out half a second shorter than the window. The game's sound gets the same
+cross-fade. `--no-loop` turns it off, `--loop` turns it on for a horizontal
+cut, and `cut.loop_seconds` sets the length.
+
+**The end card** covers the last 3 seconds: the manifest's `end_card.text`
+("Wishlist on Steam" unless changed) in large type, or `end_card.image`, a PNG
+drawn over the centre. `--no-card` leaves it off.
+
+**Sound.** The game's own sound by default, silence if the capture has none, or
+`--sound jingle.wav --sound-name "the jingle"` to put a track under it (it is
+trimmed to the cut and faded at both ends). The ledger records which.
+
+**Framing.** `--fit crop` (the default) fills the frame and cuts the sides;
+`--focus 0.3` takes the crop from left of centre. `--fit blur` shows the whole
+picture over a blurred, filled copy of itself.
+
+Each cut gets a sidecar JSON: the window, the hook, the captions, the end card,
+the sound, the capture's hash and the game's commit.
+
+## Ledger
+
+```
+madreel ledger add --cut marketing/cuts/pov-01-vertical.mp4 \
+    --platform tiktok --url https://www.tiktok.com/@account/video/7412345678901234567
+madreel ledger list
+madreel link pov-01-tiktok
+```
+
+A record is one video posted: its hook, format, shape, platform, sound, date,
+the build it came from and its URL. The facts about the video are copied from
+the cut's sidecar, and the cut is refused if its file has changed since madreel
+made it. The shape must suit the platform: a horizontal cut cannot go to TikTok,
+and a vertical one cannot be the Steam trailer. Machine paths stay out, since
+the ledger is committed.
+
+Platforms are `tiktok`, `youtube-shorts`, `instagram`, `youtube`, `steam` and
+`other`. A YouTube URL must carry a video id, which `track youtube` needs.
+
+Every record has a `utm_content`, its id unless `--utm-content` says otherwise,
+and `ledger add` prints the Steam link to put under the video:
+
+```
+https://store.steampowered.com/app/480/?utm_source=tiktok&utm_medium=video&utm_campaign=clips&utm_content=pov-01-tiktok
+```
+
+That is how a wishlist finds its way back to a video. A link shared by several
+videos, such as the one in a TikTok bio, gets one `utm_content` for all of them,
+and the report keeps those wishlists apart (see [Report](#report)).
+
+## Track
+
+Every run appends snapshots to `paths.metrics`, so the file is a history. The
+report reads the newest snapshot for each video.
+
+### YouTube
+
+madreel reads with your own Google Cloud project. Make an OAuth client of type
+*Desktop app*, enable the YouTube Data API v3 and the YouTube Analytics API, then:
+
+```
+madreel secret set youtube-client-id
+madreel secret set youtube-client-secret
+madreel track youtube --auth      # once: Google's consent page, read-only scopes
+madreel track youtube             # every time after
+```
+
+`--auth` listens once on 127.0.0.1 for Google's answer (the loopback flow, with
+PKCE) and keeps only the refresh token. The scopes are `youtube.readonly` and
+`yt-analytics.readonly`.
+
+For each YouTube record a run reads live views, likes and comments from the
+Data API, then from the Analytics API the views, engaged views, average view
+duration and average percentage viewed since the posting date, and the
+retention curve (`audienceWatchRatio` and `relativeRetentionPerformance` over
+`elapsedVideoTimeRatio`, one query a video, because the API takes one video per
+retention query). Analytics lags by 48 to 72 hours, so a video posted yesterday
+shows live views and no watch figures yet.
+
+While the consent screen is in *Testing*, Google expires refresh tokens after
+seven days. madreel says so when it happens; run `--auth` again, or publish the
+consent screen.
+
+### Steam
+
+Steam has no API for UTM analytics. Download the table from Steamworks
+(Marketing, UTM Analytics) as `.csv` and read it in:
+
+```
+madreel track steam utm-export.csv --from 2026-12-01 --to 2026-12-15
+```
+
+Steam counts wishlists made within 72 hours of a click and finalises them four
+days after the visit, so export a range that ended at least four days ago.
+Export the whole period each time: the newest import for each `utm_content`
+replaces the older ones. Steam does not document the export's columns, so madreel
+finds them by name (one mentioning `utm_content`, one `wishlist`, one `visit`,
+preferring Steam's trusted visits) and lists the headers when it cannot.
+
+### TikTok
+
+TikTok's Display API gives a video's views, likes, comments and shares, with no
+watch time or completion. Those come only from its Business API, for business
+and creator accounts, and a business account loses trending sounds. The
+Research API is closed to commercial use. So v0.1 has no TikTok adapter, and
+TikTok's numbers are typed in from the app's own analytics:
+
+```
+madreel track manual pov-01-tiktok --views 18400 --avg-percent 71 --shares 32
+```
+
+`track manual` works for any record and any platform. The details and sources
+are in [research/2026-12-15_platform-apis.md](research/2026-12-15_platform-apis.md).
+
+## Report
+
+```
+madreel report                  # hooks, ranked by wishlists per view
+madreel report --by format      # or sound, platform, shape
+madreel report --json
+```
+
+```
+#    hook                         videos      views  wishlists  wl/1k views    avg %
+------------------------------------------------------------------------------------
+1    pov-repossess                     1      20000         60         3.00     70.0
+2    strangest-frame                   2      60000         42         0.70     85.0
+3    unexplained-mechanic              2      10000          -            -        -
+4    before-after                      1          0          -            -        -  (thin: under 1000 views)
+
+Wishlists from links several videos share, not given to any hook:
+  bio: 25 wishlists, from v4, v5
+```
+
+Views come from YouTube or from typed-in numbers, whichever is newer. Wishlists
+come from the Steam export through each video's `utm_content`. When several
+videos share a link, madreel cannot say which video earned a wishlist, so those
+wishlists get their own line and are never split among the videos. Steam rows
+whose `utm_content` is in no record are listed too. A group under 1,000 views is
+marked thin, because a ratio from a few hundred views is mostly noise. The
+average percentage viewed is weighted by views.
+
+## Upload
+
+Not built in v0.1, and checked before it was planned. YouTube changed its rule
+on 2 November 2026: uploads through `videos.insert` from a project that has not
+passed YouTube's audit are no longer forced to private, and an audit is now
+needed only for more quota. Uploads have their own quota of 100 a day per
+project. TikTok's Content Posting API still keeps an unaudited client's posts
+private, so TikTok stays a manual post. A YouTube upload verb is the next step
+for `madreel`, and it will need the `youtube.upload` scope, which the read-only
+consent above does not grant.
+
+## Secrets
+
+```
+madreel secret set <name>        # from stdin, or a hidden prompt
+madreel secret list              # the names madreel uses, and where each resolves from
+madreel secret get <name>
+madreel secret rm <name>
+madreel secret doctor            # what is holding the credentials
+```
+
+Values live in the operating system's credential store through `keyring`
+(Credential Manager, Keychain, Secret Service), under the service `madreel`.
+The environment wins over the store, so CI and SSH sessions need no vault:
+`MADREEL_SECRET_YOUTUBE_CLIENT_ID` stands in for `youtube-client-id`, and
+`MADREEL_SECRET_BACKEND=env` keeps every lookup to the environment. Error
+messages are scrubbed of any value madreel knows.
+
+## Development
+
+```
+uv run --with pytest --with pyyaml --with . python -m pytest tests -q
+```
+
+The cut tests run ffmpeg for real on synthetic captures and are skipped where
+ffmpeg is missing; CI installs it on Linux and fails if they skip there. Nothing
+in the suite reaches a network, a credential store or Godot. One test scans
+every tracked file for paths on someone's machine and for credential-shaped
+strings, and for any word listed in `.git/info/public-deny`, a file that lives
+inside `.git` so it is never committed.
+
+Sessions are logged in [sessions/](sessions/INDEX.md).
+
+## Licence
+
+MIT.
