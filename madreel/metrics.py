@@ -62,10 +62,17 @@ def snapshot(source, video=None, utm_content=None, fetched=None, **values):
 
 
 def latest(snapshots):
-    """The newest snapshot per (source, video or utm_content)."""
+    """The newest value of each metric, per (source, video or utm_content).
+
+    Merged field by field, oldest first, so an entry that carries only today's
+    views keeps the wishlists and watch figures typed a week ago. `fetched` is
+    the newest entry's time.
+    """
     newest = {}
-    for snap in snapshots:
+    for snap in sorted(snapshots, key=lambda s: s["fetched"]):
         key = (snap["source"], snap.get("video") or "utm:%s" % snap.get("utm_content"))
-        if key not in newest or snap["fetched"] >= newest[key]["fetched"]:
-            newest[key] = snap
+        merged = newest.setdefault(key, {})
+        merged.update({k: v for k, v in snap.items() if v is not None})
+        if "note" not in snap:
+            merged.pop("note", None)  # a note belongs to the entry that carried it
     return newest

@@ -11,6 +11,7 @@
     madreel track steam <export.csv> [--from DATE] [--to DATE]
     madreel track manual <record id> --views N [--avg-percent P] [--wishlists N] ...
     madreel report [--by hook|format|sound|platform|shape] [--json]
+    madreel desk [--port 8766] [--theme theme.css] [--open]
     madreel secret set <name> | get <name> | list | rm <name> | doctor
 
 Every verb that writes to the repository or reaches a platform first checks the
@@ -23,10 +24,9 @@ import json
 import os
 import sys
 
-from . import __version__, captions, capture, cut, ledger, manifest, media, metrics
-from . import report, secrets
+from . import __version__, actions, captions, capture, cut, desk, ledger, manifest, media
+from . import metrics, report, secrets
 from .track import TrackError
-from .track import steam as steam_track
 from .track import youtube as youtube_track
 
 ERRORS = (
@@ -113,27 +113,16 @@ def cmd_cut(args, stream):
 # --- ledger ------------------------------------------------------------------
 
 def cmd_ledger_add(args, stream):
-    data = _allowed(args, "ledger")
-    side = media.read_sidecar(args.cut)
-    if not side or side.get("kind") != "cut":
-        raise ledger.LedgerError(
-            "%s has no cut sidecar beside it; record videos made by `madreel cut`"
-            % args.cut)
-    if side.get("sha256") and os.path.isfile(args.cut) and media.sha256(args.cut) != side["sha256"]:
-        raise ledger.LedgerError(
-            "%s has changed since madreel cut it; cut it again" % args.cut)
-    record = ledger.from_cut(
-        side, args.platform, posted=args.posted, url=args.url, hook=args.hook,
-        fmt=args.format, sound=args.sound, record_id=args.id,
-        utm_content=args.utm_content, notes=args.notes,
+    data, path = _manifest(args)
+    record, link = actions.post(
+        data, path, args.repo, args.cut, args.platform, posted=args.posted, url=args.url,
+        hook=args.hook, fmt=args.format, sound=args.sound, record_id=args.id,
+        utm_content=args.utm_content, notes=args.notes, replace=args.replace,
     )
-    path = manifest.path(data, "ledger", args.repo)
-    ledger.add(path, record, replace=args.replace)
-    _say(stream, "recorded %s in %s" % (record["id"], _rel(args, path)))
-    steam = data.get("steam") or {}
-    if steam.get("app_id"):
-        _say(stream, "Steam link for this video:\n  %s" % ledger.steam_link(
-            steam["app_id"], record, steam.get("campaign")))
+    _say(stream, "recorded %s in %s" % (
+        record["id"], _rel(args, manifest.path(data, "ledger", args.repo))))
+    if link:
+        _say(stream, "Steam link for this video:\n  %s" % link)
     return 0
 
 
@@ -165,55 +154,51 @@ def cmd_link(args, stream):
 # --- track -------------------------------------------------------------------
 
 def cmd_track_youtube(args, stream):
-    data = _allowed(args, "track")
+    data, path = _manifest(args)
     if args.auth:
+        manifest.require(data, "track", path)
         youtube_track.authorise(lambda text: _say(stream, text))
         _say(stream, "stored youtube-refresh-token in the credential store")
         return 0
-    records = ledger.load(manifest.path(data, "ledger", args.repo))
-    snaps = youtube_track.fetch(records)
-    path = manifest.path(data, "metrics", args.repo)
-    metrics.append(path, snaps)
+    snaps = actions.youtube_refresh(data, path, args.repo)
     for snap in snaps:
         _say(stream, "%-30s views %-8s avg %s%%%s" % (
             snap["video"], snap.get("views", "-"),
             snap.get("average_view_percentage", "-"),
             "  (%s)" % snap["note"] if snap.get("note") else ""))
-    _say(stream, "%d snapshot(s) appended to %s" % (len(snaps), _rel(args, path)))
+    _say(stream, "%d snapshot(s) appended to %s" % (
+        len(snaps), _rel(args, manifest.path(data, "metrics", args.repo))))
     return 0
 
 
 def cmd_track_steam(args, stream):
-    data = _allowed(args, "track")
+    data, path = _manifest(args)
     period = None
     if args.date_from or args.date_to:
         period = {"from": args.date_from, "to": args.date_to}
-    snaps = steam_track.read(args.export, period=period)
-    path = manifest.path(data, "metrics", args.repo)
-    metrics.append(path, snaps)
+    snaps, _ = actions.steam_import(data, path, args.repo, args.export, period=period)
     known = {r.get("utm_content") or r["id"]
              for r in ledger.load(manifest.path(data, "ledger", args.repo))}
     for snap in snaps:
         _say(stream, "%-30s wishlists %-6s visits %s%s" % (
             snap["utm_content"], snap["wishlists"], snap.get("visits", "-"),
             "" if snap["utm_content"] in known else "  (in no ledger record)"))
-    _say(stream, "%d snapshot(s) appended to %s" % (len(snaps), _rel(args, path)))
+    _say(stream, "%d snapshot(s) appended to %s" % (
+        len(snaps), _rel(args, manifest.path(data, "metrics", args.repo))))
     return 0
 
 
 def cmd_track_manual(args, stream):
-    data = _allowed(args, "track")
-    ledger.find(ledger.load(manifest.path(data, "ledger", args.repo)), args.id)
-    snap = metrics.snapshot(
-        "manual", video=args.id, views=args.views,
+    data, path = _manifest(args)
+    actions.manual(
+        data, path, args.repo, args.id, views=args.views,
         average_view_percentage=args.avg_percent,
         average_view_duration=args.avg_duration, likes=args.likes,
         comments=args.comments, shares=args.shares, wishlists=args.wishlists,
         note=args.note,
     )
-    path = manifest.path(data, "metrics", args.repo)
-    metrics.append(path, [snap])
-    _say(stream, "appended a manual snapshot for %s to %s" % (args.id, _rel(args, path)))
+    _say(stream, "appended a manual snapshot for %s to %s" % (
+        args.id, _rel(args, manifest.path(data, "metrics", args.repo))))
     return 0
 
 
@@ -234,6 +219,23 @@ def cmd_report(args, stream):
         _say(stream, "the ledger is empty; nothing to rank")
         return 0
     _say(stream, report.render(ranked, args.by, shared, unmatched))
+    return 0
+
+
+# --- desk --------------------------------------------------------------------
+
+def cmd_desk(args, stream):
+    data, path = _manifest(args)
+    if args.theme and not os.path.isfile(args.theme):
+        raise manifest.ManifestError("the theme %s does not exist" % args.theme)
+    made = desk.Desk(data, path, args.repo, theme=args.theme)
+
+    def ready(server, url):
+        _say(stream, "madreel desk for %s at %s (Ctrl+C stops it)" % (
+            data.get("product_name") or _rel(args, args.repo), url))
+        stream.flush()
+
+    desk.serve(made, port=args.port, open_browser=args.open, ready=ready)
     return 0
 
 
@@ -326,9 +328,9 @@ def build_parser():
     c.set_defaults(func=cmd_cut)
 
     led = verbs.add_parser("ledger", help="the record of every video posted")
-    actions = led.add_subparsers(dest="action", metavar="action")
-    actions.required = True
-    add = actions.add_parser("add", help="record a posted video")
+    led_actions = led.add_subparsers(dest="action", metavar="action")
+    led_actions.required = True
+    add = led_actions.add_parser("add", help="record a posted video")
     add.add_argument("--cut", required=True, help="the cut that was posted")
     add.add_argument("--platform", required=True, choices=sorted(ledger.PLATFORMS))
     add.add_argument("--url", help="where it is")
@@ -341,7 +343,7 @@ def build_parser():
     add.add_argument("--notes")
     add.add_argument("--replace", action="store_true")
     add.set_defaults(func=cmd_ledger_add)
-    lst = actions.add_parser("list", help="every record")
+    lst = led_actions.add_parser("list", help="every record")
     lst.add_argument("--json", action="store_true")
     lst.set_defaults(func=cmd_ledger_list)
 
@@ -376,6 +378,12 @@ def build_parser():
     rep.add_argument("--by", choices=report.GROUPS, default="hook")
     rep.add_argument("--json", action="store_true")
     rep.set_defaults(func=cmd_report)
+
+    dk = verbs.add_parser("desk", help="a local page to review cuts, record posts and read the numbers")
+    dk.add_argument("--port", type=int, default=8766)
+    dk.add_argument("--theme", help="a CSS file setting --desk-* properties")
+    dk.add_argument("--open", action="store_true", help="open it in the browser")
+    dk.set_defaults(func=cmd_desk)
 
     sec = verbs.add_parser("secret", help="credentials, kept in the OS credential store")
     kinds = sec.add_subparsers(dest="kind", metavar="action")
