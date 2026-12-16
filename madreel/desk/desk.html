@@ -82,6 +82,29 @@ details summary{cursor:pointer;color:var(--desk-dim);font-size:13px}
 .link-out{display:flex;gap:6px;align-items:center}
 .link-out input{flex:1;font-family:var(--desk-font-mono);font-size:12px}
 .notice{padding:8px 12px;border-left:3px solid var(--desk-warn);background:var(--desk-sheet);margin:8px 0;font-size:13px}
+.work{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:8px 16px;background:var(--desk-sheet);border-bottom:var(--desk-rule-width) solid var(--desk-rule);font-size:13px}
+.work[hidden]{display:none}
+.work .meter{height:8px;background:var(--desk-panel);border:var(--desk-rule-width) solid var(--desk-rule);position:relative;overflow:hidden}
+.work .meter span{position:absolute;inset:0 auto 0 0;background:var(--desk-bar)}
+.work .meter.unknown span{width:30%;animation:slide 1.2s linear infinite}
+@keyframes slide{from{left:-30%}to{left:100%}}
+@media (prefers-reduced-motion:reduce){.work .meter.unknown span{animation:none;width:100%;opacity:.4}}
+.work .what{font-weight:600} .work .done{color:var(--desk-good)} .work .failed{color:var(--desk-bad)}
+.work details{grid-column:1/-1} .work pre{max-height:180px;overflow:auto;margin:4px 0 0;font:12px/16px var(--desk-font-mono);white-space:pre-wrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);border-radius:var(--desk-radius);padding:12px;display:grid;gap:8px}
+.card h2{font:600 16px/20px var(--desk-font-head);margin:0}
+.ok{color:var(--desk-good)} .missing{color:var(--desk-bad)}
+.cutter{display:grid;grid-template-columns:minmax(320px,1.4fr) minmax(300px,1fr);gap:16px;align-items:start}
+.cutter video{width:100%;background:var(--desk-stage);display:block;aspect-ratio:16/9}
+.marks{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.marks .now{font-family:var(--desk-font-mono);display:inline-block;min-width:7ch}
+.framing{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.framing img{background:var(--desk-stage);display:block}
+.framing img.vertical{height:360px;aspect-ratio:9/16} .framing img.horizontal{width:320px;aspect-ratio:16/9}
+table.caps-edit td{padding:3px 4px} table.caps-edit input{width:100%}
+table.caps-edit input.t{width:8ch;font-family:var(--desk-font-mono)}
+@media (max-width:900px){.cutter{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="/theme.css">
 </head>
@@ -89,12 +112,16 @@ details summary{cursor:pointer;color:var(--desk-dim);font-size:13px}
 <header>
   <h1 class="brand">madreel desk<small id="product"></small></h1>
   <nav aria-label="Screens">
+    <a href="#setup" data-screen="setup">Setup</a>
+    <a href="#capture" data-screen="capture">Capture</a>
+    <a href="#cut" data-screen="cut">Cut</a>
     <a href="#cuts" data-screen="cuts">Cuts</a>
     <a href="#ledger" data-screen="ledger">Ledger</a>
     <a href="#report" data-screen="report">Report</a>
   </nav>
   <div class="counts" id="counts"></div>
 </header>
+<section class="work" id="work" aria-label="Running job" aria-live="polite" hidden></section>
 <main id="main"></main>
 
 <dialog id="post-dialog" aria-labelledby="post-title">
@@ -195,8 +222,8 @@ function buildFacts(c) {
 
 function renderCuts(main) {
   if (!state.cuts.length) {
-    main.append(h("div", {class: "empty"}, "No cuts yet. Make some with ",
-      h("code", {text: "madreel cut <capture> --name <name> --hook <hook>"}), "."));
+    main.append(h("div", {class: "empty"}, "No cuts yet. Make one on the ",
+      h("a", {href: "#cut", text: "Cut"}), " screen, from a capture."));
     return;
   }
   main.append(h("p", {class: "status"},
@@ -503,6 +530,417 @@ async function renderReport(main) {
     h("ul", {}, unmatched.map(([utm, n]) => h("li", {text: utm + ": " + fmt(n) + " wishlists"})))));
 }
 
+// --- the running job ----------------------------------------------------------
+// One capture, preview or cut runs at a time. The strip under the header shows
+// it from any screen, and keeps how it ended until the next one starts.
+
+let work = {state: "idle"};
+let polling = false;
+
+const secs = n => (n === null || n === undefined) ? "-" : Number(n).toFixed(1) + " s";
+const megabytes = n => (n === null || n === undefined) ? "-" : (n / 1048576).toFixed(1) + " MB";
+const busy = () => work.state === "running";
+const known = p => p !== null && p !== undefined;
+
+function drawWork() {
+  const box = $("#work");
+  if (work.state === "idle") { box.hidden = true; return; }
+  box.hidden = false;
+  const p = work.progress;
+  const parts = [];
+  if (busy()) {
+    const meter = h("div", {class: "meter" + (known(p) ? "" : " unknown"), role: "progressbar", "aria-label": work.label,
+      "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": known(p) ? Math.round(p * 100) : null},
+      h("span", {style: known(p) ? "width:" + (p * 100).toFixed(1) + "%" : null}));
+    parts.push(h("span", {class: "what", text: work.label + (work.steps > 1 ? " (" + work.step + " of " + work.steps + ")" : "")}), meter,
+      h("button", {text: "Cancel", onclick: async ev => {
+        ev.target.disabled = true;
+        try { await api("/api/work/cancel", {method: "POST"}); } catch (err) { ev.target.disabled = false; }
+      }}),
+      h("span", {class: "status", style: "grid-column:2/-1",
+        text: [work.note, known(p) ? Math.round(p * 100) + "%" : null, secs(work.seconds)].filter(Boolean).join(" · ")}));
+  } else {
+    parts.push(h("span", {class: "what " + work.state, text: work.label + ": " + work.state}),
+      h("span", {class: "status" + (work.state === "failed" ? " bad" : ""), text: work.state === "failed" ? work.error : workResult()}),
+      h("span", {}, workNext(), h("button", {text: "Dismiss", onclick: () => { work = {state: "idle"}; drawWork(); }})));
+  }
+  if (work.log && work.log.length)
+    parts.push(h("details", {}, h("summary", {text: "log"}), h("pre", {text: work.log.join("\n")})));
+  box.replaceChildren(...parts);
+}
+
+function workResult() {
+  const r = work.result || {};
+  const warned = (r.warnings || []).length ? " Warnings: " + r.warnings.join("; ") : "";
+  if (work.state !== "done") return "after " + secs(work.seconds);
+  if (work.kind === "capture") return "Recorded " + r.capture + " in " + secs(work.seconds) + "." + warned;
+  if (work.kind === "cut") return "Made " + (r.files || []).join(" and ") + "." + warned;
+  if (work.kind === "preview") return "The preview of " + r.capture + " is ready.";
+  return "";
+}
+
+function workNext() {
+  const r = work.result || {};
+  if (work.state !== "done") return null;
+  if (work.kind === "capture" || work.kind === "preview")
+    return h("a", {href: "#cut/" + encodeURIComponent(r.capture), text: "Cut it", style: "margin-right:8px"});
+  if (work.kind === "cut") return h("a", {href: "#cuts", text: "See it on Cuts", style: "margin-right:8px"});
+  return null;
+}
+
+async function watchWork() {
+  if (polling) return;
+  polling = true;
+  let ran = false;
+  try {
+    for (;;) {
+      work = await api("/api/work");
+      drawWork();
+      if (!busy()) break;
+      ran = true;
+      await new Promise(r => setTimeout(r, 500));
+    }
+    if (ran) {
+      await load();
+      const screen = (location.hash.slice(1) || "").split("/")[0];
+      if (["capture", "cut", "cuts"].includes(screen)) await route();
+    }
+  } catch (err) {
+    $("#work").hidden = false;
+    $("#work").replaceChildren(h("span", {class: "status bad", text: "Lost the desk: " + err.message}));
+  } finally { polling = false; }
+}
+
+async function startWork(path, body, status) {
+  try {
+    work = await api(path, {method: "POST", json: body});
+    drawWork();
+    for (const b of document.querySelectorAll("button.starts")) b.disabled = true;
+    watchWork();
+    return true;
+  } catch (err) { if (status) setStatus(status, err.message, "bad"); return false; }
+}
+
+// --- setup -------------------------------------------------------------------
+
+const SOURCES = {env: "from its environment variable", config: "saved on this machine", path: "found on the PATH"};
+
+function missing(setup) {
+  const t = setup.tools;
+  const godot = !setup.export && setup.allow.includes("capture") && !t.godot.found;
+  return !t.ffmpeg.found || !t.ffprobe.found || godot;
+}
+
+async function renderSetup(main) {
+  const setup = await api("/api/setup");
+  const t = setup.tools;
+  const note = takeFlash();
+  if (note) main.append(h("p", {class: "status " + note.kind, role: "status", text: note.text}));
+  main.append(h("p", {class: "status", text: "What madreel needs on this machine and in this repository. Nothing on this screen is written to the repository."}));
+
+  const programs = h("tbody");
+  for (const name of ["ffmpeg", "ffprobe", "godot"]) {
+    const tool = t[name];
+    programs.append(h("tr", {},
+      h("th", {scope: "row", text: name}),
+      h("td", {class: tool.found ? "ok" : "missing", text: tool.found ? "found" : "missing"}),
+      h("td", {class: "mono", text: tool.found ? tool.path : tool.error}),
+      h("td", {class: "status", text: tool.found ? SOURCES[tool.source] : ""})));
+  }
+  const godotPath = h("input", {id: "godot-path", style: "flex:1;min-width:280px", value: t.godot.saved || "",
+    placeholder: "the Godot program, such as Godot_v4.8-stable_win64_console.exe"});
+  const godotStatus = h("span", {role: "status"});
+  const save = h("button", {class: "primary", text: "Save", onclick: async () => {
+    save.disabled = true; setStatus(godotStatus, "Asking it for its version...");
+    try {
+      const out = await api("/api/setup/godot", {method: "POST", json: {path: godotPath.value}});
+      flash = {kind: "good", text: out.version ? "Saved Godot " + out.version + " for this machine." : "Forgot the saved Godot."};
+      await route();
+    } catch (err) { setStatus(godotStatus, err.message, "bad"); save.disabled = false; }
+  }});
+  const godotNotes = [];
+  if (setup.export) godotNotes.push("The manifest captures from an exported build (" + setup.export + "), so Godot itself is not needed.");
+  if (t.godot.source === "env" && t.godot.saved) godotNotes.push(t.godot.env + " is set where the desk was started, so it is used and the saved path is not.");
+  else if (t.godot.source !== "env") godotNotes.push("Setting " + t.godot.env + " before starting the desk overrides a saved path.");
+
+  const allowRow = setup.verbs.map(v => h("span", {class: "chip" + (setup.allow.includes(v) ? " posted" : ""),
+    text: v + (setup.allow.includes(v) ? "" : " (off)")}));
+
+  const creds = h("tbody");
+  for (const sec of setup.secrets) {
+    const set = sec.source !== "unset";
+    const cell = h("td");
+    if (sec.typed) {
+      const input = h("input", {type: "password", autocomplete: "off", "aria-label": sec.name, placeholder: set ? "replace it" : "paste it here"});
+      const st = h("span", {role: "status"});
+      cell.append(h("div", {class: "link-out"}, input, h("button", {text: "Save", onclick: async ev => {
+        ev.target.disabled = true;
+        try {
+          await api("/api/secret", {method: "POST", json: {name: sec.name, value: input.value}});
+          flash = {kind: "good", text: "Stored " + sec.name + " in the credential store."}; await route();
+        } catch (err) { setStatus(st, err.message, "bad"); ev.target.disabled = false; }
+      }})), st);
+    }
+    creds.append(h("tr", {}, h("th", {scope: "row", class: "mono", text: sec.name}),
+      h("td", {class: set ? "ok" : "status", text: set ? "set (" + sec.source + ")" : "unset"}),
+      h("td", {class: "status", text: sec.about}), cell));
+  }
+  const connect = h("div", {class: "toolbar", style: "margin-top:10px"});
+  if (setup.allow.includes("track")) {
+    const st = h("span", {role: "status"});
+    const c = setup.connect || {};
+    const button = h("button", {class: "primary", text: "Connect YouTube", disabled: c.state === "waiting", onclick: async () => {
+      button.disabled = true; setStatus(st, "Opening Google's consent page in your browser...");
+      try { await api("/api/youtube/connect", {method: "POST"}); watchConnect(st, button); }
+      catch (err) { setStatus(st, err.message, "bad"); button.disabled = false; }
+    }});
+    connect.append(button, st);
+    if (c.state === "waiting") watchConnect(st, button);
+    else if (c.state === "done") setStatus(st, "Connected. Refresh YouTube on the Ledger screen.", "good");
+    else if (c.state === "failed") setStatus(st, c.error, "bad");
+  }
+
+  main.append(
+    h("div", {class: "panel"}, h("h3", {text: "Programs"}),
+      h("table", {}, programs),
+      h("div", {class: "link-out", style: "margin-top:10px"}, h("label", {for: "godot-path", text: "Godot"}), godotPath, save),
+      godotStatus, godotNotes.map(n => h("p", {class: "status", text: n}))),
+    h("div", {class: "panel", style: "margin-top:16px"}, h("h3", {text: "This repository"}),
+      h("dl", {class: "facts"},
+        h("dt", {text: "allowed"}), h("dd", {}, h("div", {class: "chips"}, allowRow)),
+        h("dt", {text: "Godot project"}), h("dd", {class: setup.project_found || setup.export ? "" : "missing",
+          text: setup.export ? "exported build " + setup.export : (setup.project === "." ? "the repository's root" : setup.project) + (setup.project_found ? "" : " (no project.godot here; set godot.project)")}),
+        h("dt", {text: "runs"}), h("dd", {text: String(setup.runs)}),
+        h("dt", {text: "this machine's settings"}), h("dd", {class: "mono", text: setup.config})),
+      h("p", {class: "status", text: "The allow list is the manifest's; change it there."})),
+    h("div", {class: "panel", style: "margin-top:16px"}, h("h3", {text: "Credentials"}),
+      h("p", {class: "status", text: "Kept by the operating system's credential store (" + setup.vault.backend + "), never in the repository. A value is sent once and never shown again. madreel secret set still works from a terminal."}),
+      h("table", {}, creds), connect));
+}
+
+async function watchConnect(st, button) {
+  for (;;) {
+    const c = (await api("/api/setup")).connect || {};
+    if (c.state === "waiting") {
+      st.replaceChildren("Waiting for Google's answer. ",
+        c.url ? h("a", {href: c.url, target: "_blank", rel: "noopener", text: "Open the consent page"}) : "", c.url ? " if no tab opened." : "");
+      await new Promise(r => setTimeout(r, 1500));
+      continue;
+    }
+    if (c.state === "done") { flash = {kind: "good", text: "YouTube is connected. Refresh it on the Ledger screen."}; await route(); }
+    else { setStatus(st, c.error || "Consent did not finish.", "bad"); button.disabled = false; }
+    return;
+  }
+}
+
+// --- capture -----------------------------------------------------------------
+
+async function renderCapture(main) {
+  const data = await api("/api/runs");
+  const status = h("p", {role: "status"});
+  if (!data.allow.capture) main.append(h("div", {class: "notice", text: "The manifest does not allow capture, so runs are listed but not started here."}));
+  main.append(status);
+  if (!data.runs.length) main.append(h("div", {class: "empty", text: "The manifest names no runs. A run is a scene that plays a scripted camera path and quits."}));
+  else main.append(h("div", {class: "cards"}, data.runs.map(run => h("section", {class: "card", "aria-label": run.name},
+    h("h2", {text: run.name}),
+    h("dl", {class: "facts"}, h("dt", {text: "scene"}), h("dd", {class: "mono", text: run.scene}),
+      h("dt", {text: "length"}), h("dd", {text: "at most " + secs(run.seconds)}),
+      h("dt", {text: "size"}), h("dd", {text: run.resolution + ", " + run.format})),
+    h("div", {}, h("button", {class: "primary starts", text: "Capture", disabled: !data.allow.capture || busy(),
+      onclick: () => startWork("/api/capture", {run: run.name}, status)}))))));
+
+  main.append(h("h2", {class: "brand", style: "font-size:16px;margin:8px 0", text: "Captures in " + data.folder}));
+  if (!data.captures.length) { main.append(h("div", {class: "empty", text: "No captures yet."})); return; }
+  main.append(h("table", {}, h("thead", {}, h("tr", {},
+      ["file", "run", "captured", "build", "size", "length", ""].map(t => h("th", {class: ["size", "length"].includes(t) ? "num" : null, text: t})))),
+    h("tbody", {}, data.captures.map(c => {
+      const b = c.build || {};
+      const action = c.preview ? h("a", {href: "#cut/" + encodeURIComponent(c.file), text: "Cut"})
+        : h("button", {class: "starts", text: "Make a preview", disabled: !data.allow.cut || busy(),
+            title: "Browsers cannot play Godot's AVI or OGV, so the Cut screen plays a small copy",
+            onclick: () => startWork("/api/preview", {capture: c.file}, status)});
+      return h("tr", {}, h("td", {class: "mono", text: c.file}), h("td", {text: c.run || "-"}),
+        h("td", {class: "mono", text: (c.captured || "").replace("T", " ") || "-"}),
+        h("td", {class: "mono", text: b.commit ? short(b.commit) + (b.dirty ? " (dirty)" : "") : "-"}),
+        h("td", {class: "num", text: megabytes(c.bytes)}), h("td", {class: "num", text: secs(c.seconds)}),
+        h("td", {}, action));
+    }))));
+}
+
+// --- cut ---------------------------------------------------------------------
+
+const cutForms = {};  // what was typed for each capture, kept while you move between screens
+
+async function renderCut(main, file) {
+  const data = await api("/api/runs");
+  if (!data.allow.cut) { main.append(h("div", {class: "notice", text: "The manifest does not allow cut."})); return; }
+  if (!file) {
+    if (!data.captures.length) { main.append(h("div", {class: "empty"}, "No captures yet. Record one on the ", h("a", {href: "#capture", text: "Capture"}), " screen.")); return; }
+    main.append(h("p", {class: "status", text: "Pick a capture to cut, newest first."}),
+      h("ul", {}, data.captures.map(c => h("li", {}, c.preview ? h("a", {href: "#cut/" + encodeURIComponent(c.file), text: c.file})
+        : h("span", {}, c.file + " (needs a preview: ", h("a", {href: "#capture", text: "make one on Capture"}), ")")))));
+    return;
+  }
+  const cap = data.captures.find(c => c.file === file);
+  if (!cap) { main.append(h("div", {class: "empty", text: "There is no capture " + file + "."})); return; }
+  if (!cap.preview) { main.append(h("div", {class: "empty"}, file + " has no preview yet. ", h("a", {href: "#capture", text: "Make one on Capture"}), ".")); return; }
+
+  const f = cutForms[file] = cutForms[file] || {start: 0, length: "", shape: "both", fit: "crop", focus: 0.5, name: "", hook: "",
+    format: "", sound: "", sound_name: "", sound_start: 0, loop: "auto", card: true, captions: []};
+  const stem = file.replace(/\.[^.]+$/, "");
+  const video = h("video", {src: "/media/preview/" + encodeURIComponent(stem + ".mp4"), controls: true, preload: "auto", "aria-label": "capture " + file});
+  const now = h("span", {class: "now", text: "0.00"});
+  let stopAt = null;
+  video.addEventListener("timeupdate", () => {
+    now.textContent = video.currentTime.toFixed(2);
+    if (stopAt !== null && video.currentTime >= stopAt) { video.pause(); stopAt = null; }
+  });
+
+  const num = (id, value, attrs) => h("input", Object.assign({id, type: "number", step: "0.1", min: 0, value, style: "width:9ch"}, attrs || {}));
+  const start = num("c-start", f.start), length = num("c-length", f.length, {placeholder: "to end"});
+  const sync = () => { f.start = start.value; f.length = length.value; };
+  start.oninput = length.oninput = sync;
+  const markIn = () => { start.value = video.currentTime.toFixed(2); sync(); };
+  const markOut = () => {
+    const l = video.currentTime - Number(start.value || 0);
+    if (l > 0) { length.value = l.toFixed(2); sync(); }
+  };
+  const playWindow = () => {
+    video.currentTime = Number(start.value || 0);
+    stopAt = length.value ? Number(start.value || 0) + Number(length.value) : null;
+    video.play();
+  };
+
+  // framing: one frame of the cut's framing, taken by ffmpeg from the capture itself
+  const shape = h("select", {id: "c-shape"}, ["both", "vertical", "horizontal"].map(v => h("option", {value: v, text: v, selected: f.shape === v})));
+  const fit = h("select", {id: "c-fit"}, [["crop", "crop: fill the frame, cut the sides"], ["blur", "blur: the whole picture over a blurred fill"]]
+    .map(([v, t]) => h("option", {value: v, text: t, selected: f.fit === v})));
+  const focus = h("input", {id: "c-focus", type: "range", min: 0, max: 1, step: 0.01, value: f.focus});
+  const focusOut = h("output", {for: "c-focus", class: "mono", text: Number(f.focus).toFixed(2)});
+  const frameImg = h("img", {alt: "", class: "vertical"});
+  const frameStatus = h("span", {role: "status"});
+  let frameUrl = null, frameTimer = null;
+  async function showFrame() {
+    const which = shape.value === "horizontal" ? "horizontal" : "vertical";
+    // Before the player has loaded, the frame is taken at the window's start.
+    const at = video.readyState ? video.currentTime : Number(start.value || 0);
+    frameImg.className = which;
+    setStatus(frameStatus, "Taking a frame...");
+    try {
+      const res = await fetch("/api/frame", {method: "POST", headers: {"X-Madreel-Token": BOOT.token, "Content-Type": "application/json"},
+        body: JSON.stringify({capture: file, at, shape: which, fit: fit.value, focus: Number(focus.value)})});
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "HTTP " + res.status);
+      if (frameUrl) URL.revokeObjectURL(frameUrl);
+      frameUrl = URL.createObjectURL(await res.blob());
+      frameImg.src = frameUrl;
+      frameImg.alt = "the " + which + " framing at " + at.toFixed(2) + " s";
+      setStatus(frameStatus, which + " at " + at.toFixed(2) + " s");
+    } catch (err) { setStatus(frameStatus, err.message, "bad"); }
+  }
+  const later = () => { clearTimeout(frameTimer); frameTimer = setTimeout(showFrame, 350); };
+  shape.onchange = () => { f.shape = shape.value; later(); };
+  fit.onchange = () => { f.fit = fit.value; later(); };
+  focus.oninput = () => { f.focus = focus.value; focusOut.textContent = Number(focus.value).toFixed(2); later(); };
+
+  // what the cut is
+  const text = (id, key, attrs) => { const el = h("input", Object.assign({id, value: f[key]}, attrs || {})); el.oninput = () => { f[key] = el.value; }; return el; };
+  const name = text("c-name", "name", {required: true, pattern: "[a-z0-9][a-z0-9_\\-]*", placeholder: "pov-01", title: "lower-case letters, digits, dash and underscore"});
+  const hooks = [...new Set(state.cuts.map(c => c.hook).concat(state.ledger.map(r => r.hook)).filter(Boolean))].sort();
+  const hook = text("c-hook", "hook", {required: true, list: "c-hooks", placeholder: "the opening idea this video tests"});
+  const format = text("c-format", "format", {placeholder: "pov, before-after..."});
+  const sound = text("c-sound", "sound", {list: "c-sounds", placeholder: "none: the game's own sound"});
+  const soundName = text("c-sound-name", "sound_name", {placeholder: "what the ledger calls it"});
+  const soundStart = num("c-sound-start", f.sound_start);
+  soundStart.oninput = () => { f.sound_start = soundStart.value; };
+  const soundList = h("datalist", {id: "c-sounds"});
+  api("/api/sounds").then(list => soundList.replaceChildren(...list.map(v => h("option", {value: v})))).catch(() => {});
+  const loop = h("select", {id: "c-loop"}, [["auto", "the vertical one"], ["on", "both shapes"], ["off", "neither"]]
+    .map(([v, t]) => h("option", {value: v, text: t, selected: f.loop === v})));
+  loop.onchange = () => { f.loop = loop.value; };
+  const card = h("input", {id: "c-card", type: "checkbox", checked: f.card});
+  card.onchange = () => { f.card = card.checked; };
+
+  // captions, timed from the start of the cut
+  const capsBody = h("tbody");
+  function drawCaps() {
+    capsBody.replaceChildren(...f.captions.map((row, i) => {
+      const cell = (key, cls) => {
+        const el = h("input", {class: cls, value: row[key], "aria-label": key + " of caption " + (i + 1),
+          type: key === "text" ? "text" : "number", step: key === "text" ? null : "0.1", min: key === "text" ? null : 0});
+        el.oninput = () => { row[key] = el.value; };
+        return el;
+      };
+      return h("tr", {}, h("td", {}, cell("start", "t")), h("td", {}, cell("end", "t")), h("td", {}, cell("text")),
+        h("td", {}, h("button", {type: "button", text: "Remove", "aria-label": "remove caption " + (i + 1),
+          onclick: () => { f.captions.splice(i, 1); drawCaps(); }})));
+    }));
+    if (!f.captions.length) capsBody.append(h("tr", {}, h("td", {colspan: 4, class: "status",
+      text: "No captions. Add one at the player's time, or load the ones saved under this cut's name."})));
+  }
+  const addCap = () => {
+    const at = Math.max(0, video.currentTime - Number(start.value || 0));
+    f.captions.push({start: at.toFixed(1), end: (at + 2).toFixed(1), text: ""});
+    f.captions.sort((a, b) => Number(a.start) - Number(b.start)); drawCaps();
+  };
+  const capsStatus = h("span", {role: "status"});
+  const loadCaps = async () => {
+    if (!name.value) { setStatus(capsStatus, "Type the cut's name first.", "bad"); return; }
+    try {
+      const got = await api("/api/captions?name=" + encodeURIComponent(name.value));
+      if (!got.file) { setStatus(capsStatus, "No captions saved for " + name.value + " yet."); return; }
+      f.captions = got.cues.map(c => ({start: c.start, end: c.end, text: c.text})); drawCaps();
+      setStatus(capsStatus, "Loaded " + got.file + ".", "good");
+    } catch (err) { setStatus(capsStatus, err.message, "bad"); }
+  };
+  drawCaps();
+  showFrame();
+
+  const status = h("span", {role: "status"});
+  const go = h("button", {class: "primary starts", type: "submit", text: "Cut", disabled: busy()});
+  const form = h("form", {class: "fields", onsubmit: async ev => {
+    ev.preventDefault();
+    const ok = await startWork("/api/cut", {capture: file, name: name.value, hook: hook.value, format: format.value,
+      start: start.value, length: length.value, shape: shape.value, fit: fit.value, focus: Number(focus.value),
+      sound: sound.value, sound_name: soundName.value, sound_start: soundStart.value,
+      loop: loop.value === "auto" ? "auto" : loop.value === "on", card: card.checked,
+      captions: f.captions.map(c => ({start: Number(c.start), end: Number(c.end), text: c.text}))}, status);
+    if (ok) setStatus(status, "Cutting; progress is under the header.", "good");
+  }},
+    ...[["name", name], ["hook", hook], ["format", format]].flatMap(([l, el]) => [h("label", {for: el.id, text: l}), el]),
+    h("datalist", {id: "c-hooks"}, hooks.map(v => h("option", {value: v}))),
+    h("label", {for: "c-sound", text: "sound"}), h("div", {class: "link-out"}, sound, soundList),
+    h("label", {for: "c-sound-name", text: "sound's name"}), soundName,
+    h("label", {for: "c-sound-start", text: "sound from"}), h("span", {}, soundStart, " s into the sound"),
+    h("label", {for: "c-loop", text: "loops"}), loop,
+    h("label", {for: "c-card", text: "end card"}), h("span", {}, card, " over the last seconds"),
+    h("div", {class: "wide", style: "display:flex;gap:8px;align-items:center"}, go, status));
+
+  main.append(h("div", {class: "cutter"},
+    h("div", {},
+      video,
+      h("div", {class: "marks"}, h("span", {style: "white-space:nowrap"}, "at ", now, " s"),
+        h("button", {type: "button", text: "Mark in", onclick: markIn}),
+        h("button", {type: "button", text: "Mark out", onclick: markOut}),
+        h("button", {type: "button", text: "Play the window", onclick: playWindow}),
+        h("label", {for: "c-start", text: "start"}), start, h("label", {for: "c-length", text: "length"}), length),
+      h("p", {class: "status", text: file + ", " + secs(cap.seconds) + ". The player shows a small copy; the cut is made from the capture."}),
+      h("div", {class: "panel"}, h("h3", {text: "Captions, timed from the cut's start"}),
+        h("table", {class: "caps-edit"}, h("thead", {}, h("tr", {}, ["start", "end", "text", ""].map(t => h("th", {text: t})))), capsBody),
+        h("div", {class: "toolbar", style: "margin:8px 0 0"},
+          h("button", {type: "button", text: "Add at the player's time", onclick: addCap}),
+          h("button", {type: "button", text: "Load the saved ones", onclick: loadCaps}), capsStatus),
+        h("p", {class: "status", text: "Saved as <name>.txt in the cuts folder when you cut."}))),
+    h("div", {},
+      h("div", {class: "panel"}, h("h3", {text: "Framing"}),
+        h("form", {class: "fields", onsubmit: ev => ev.preventDefault()},
+          h("label", {for: "c-shape", text: "shapes"}), shape,
+          h("label", {for: "c-fit", text: "fit"}), fit,
+          h("label", {for: "c-focus", text: "focus"}), h("span", {class: "link-out"}, focus, focusOut)),
+        h("div", {class: "framing", style: "margin-top:8px"}, frameImg,
+          h("div", {}, h("button", {type: "button", text: "Show the frame at the player's time", onclick: showFrame}), h("br"), frameStatus))),
+      h("div", {class: "panel", style: "margin-top:16px"}, h("h3", {text: "The cut"}), form))));
+}
+
 // --- routing -------------------------------------------------------------------
 
 async function route() {
@@ -514,7 +952,10 @@ async function route() {
     a.toggleAttribute("aria-current", a.dataset.screen === (screen === "video" ? "ledger" : screen)) && a.setAttribute("aria-current", "page");
   const main = $("#main");
   const fresh = h("div");
-  if (screen === "ledger") renderLedger(fresh);
+  if (screen === "setup") await renderSetup(fresh);
+  else if (screen === "capture") await renderCapture(fresh);
+  else if (screen === "cut") await renderCut(fresh, hash.slice(4));
+  else if (screen === "ledger") renderLedger(fresh);
   else if (screen === "report") await renderReport(fresh);
   else if (screen === "video") await renderVideo(fresh, hash.slice(6));
   else renderCuts(fresh);
@@ -523,8 +964,20 @@ async function route() {
 
 $("#product").textContent = BOOT.product ? " " + BOOT.product : "";
 if (!BOOT.theme) $('link[href="/theme.css"]').remove();
-window.addEventListener("hashchange", route);
-load().then(route).catch(err => $("#main").replaceChildren(h("p", {class: "status bad", text: err.message})));
+function showError(err) { $("#main").replaceChildren(h("p", {class: "status bad", text: err.message})); }
+window.addEventListener("hashchange", () => route().catch(showError));
+
+// Setup comes first while a program the manifest needs is missing.
+async function start() {
+  await load();
+  if (!location.hash) {
+    const setup = await api("/api/setup").catch(() => null);
+    if (setup && missing(setup)) history.replaceState(null, "", "#setup");
+  }
+  await route();
+  watchWork();
+}
+start().catch(showError);
 </script>
 </body>
 </html>
