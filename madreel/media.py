@@ -1,8 +1,9 @@
 """Finding ffmpeg and Godot, asking ffprobe about a file, hashing a file.
 
 madreel bundles neither tool. Each is found from an environment variable first
-(`MADREEL_FFMPEG`, `MADREEL_FFPROBE`, `MADREEL_GODOT`) and the PATH second, so a
-committed manifest never has to name where a tool is installed.
+(`MADREEL_FFMPEG`, `MADREEL_FFPROBE`, `MADREEL_GODOT`), then the path saved on
+this machine (`madreel.config`), then the PATH, so a committed manifest never
+has to name where a tool is installed.
 """
 
 import hashlib
@@ -10,6 +11,8 @@ import json
 import os
 import shutil
 import subprocess
+
+from . import config
 
 
 class ToolError(Exception):
@@ -23,20 +26,37 @@ TOOLS = {
 }
 
 
-def find(tool):
+def locate(tool):
+    """Where a program is and how madreel knows: (path, source).
+
+    The source is `env` (the variable), `config` (saved on this machine by the
+    desk's Setup screen), or `path`. A path that is set but is not a program
+    raises; it is never passed over for the next source, so a typo is seen.
+    """
     env, names = TOOLS[tool]
     given = os.environ.get(env)
     if given:
         if os.path.isfile(given) or shutil.which(given):
-            return given
+            return given, "env"
         raise ToolError("%s is set to %r, which is not a program" % (env, given))
+    saved = config.tool(tool)
+    if saved:
+        if os.path.isfile(saved):
+            return saved, "config"
+        raise ToolError("the path saved for %s on this machine, %r, is not a program; "
+                        "change it on the desk's Setup screen" % (tool, saved))
     for name in names:
         found = shutil.which(name)
         if found:
-            return found
+            return found, "path"
     raise ToolError(
-        "%s was not found; put it on the PATH or set %s to the program" % (tool, env)
+        "%s was not found; put it on the PATH, set %s to the program, or give its "
+        "path on the desk's Setup screen" % (tool, env)
     )
+
+
+def find(tool):
+    return locate(tool)[0]
 
 
 def probe(path):

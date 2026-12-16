@@ -2,15 +2,20 @@
 
     madreel desk [--port 8766] [--theme theme.css] [--open]
 
-It serves one page, `desk.html`, and a small JSON API. Five screens: the cuts
-waiting to be posted, a form that records one as posted, the ledger with each
-video's newest numbers, one video's history and retention, and the report.
+It serves one page, `desk.html`, and a small JSON API. Its screens: Setup
+(the programs, the allow list, the credentials), Capture (the manifest's runs
+and the captures they made), Cut (a capture scrubbed in a player, in and out
+points, captions in a table, a framing preview), the cuts waiting to be
+posted, the ledger with each video's newest numbers, one video's history and
+retention, and the report.
 
-Reading is free once the manifest allows `report`. Every write goes through
-`madreel.actions`, the same functions the command line calls, and each checks
-its own verb in the manifest's `allow` list. The desk starts no capture and no
-cut: those run Godot and ffmpeg for minutes, and the command line shows their
-output.
+Reading is free once the manifest allows `report`. Every write checks its own
+verb in the manifest's `allow` list and goes through the functions the command
+line calls: `madreel.actions` after a cut, `capture.capture` and `cut.cut`
+before. Captures and cuts run as one background job at a time
+(`madreel.jobs`), with progress and Cancel. The page can name only what the
+manifest names: a run by its name, a capture by its file in `paths.captures`,
+a sound inside the repository. It passes no free-form arguments.
 
 The server binds to 127.0.0.1 only. A write must carry the per-run token the
 page was served with and a `Host` of this machine, so another site open in the
@@ -25,23 +30,35 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .. import actions, captions, ledger, manifest, media, metrics, report
+from .. import (actions, capture, captions, config, cut, jobs, ledger, manifest, media,
+                metrics, report)
+from .. import secrets as vault
 from ..track import TrackError
+from ..track import youtube as youtube_track
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "desk.html")
 MAX_UPLOAD = 20 * 1024 * 1024
 CHUNK = 1 << 16
 RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+CAPTURE_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(avi|ogv|mp4|mov|mkv|webm)$")
+SOUND_TYPES = (".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus")
+SOUND_SKIP = {".git", ".godot", ".import", "node_modules", ".venv", "__pycache__"}
+MAX_SOUNDS = 400
+# The credentials typed on the Setup screen. The refresh token is never typed:
+# Connect writes it.
+TYPED_SECRETS = ("youtube-client-id", "youtube-client-secret")
 
 ERRORS = (manifest.ManifestError, ledger.LedgerError, TrackError, captions.CaptionError,
-          media.ToolError, ValueError)
+          media.ToolError, capture.CaptureError, cut.CutError, jobs.Busy,
+          vault.SecretError, ValueError)
 
 
 class Desk(object):
@@ -57,6 +74,9 @@ class Desk(object):
         self.fetch = fetch
         self.job = {"state": "idle"}
         self.lock = threading.Lock()
+        self.work = jobs.Jobs()
+        self.connect = {"state": "idle"}
+        self.lengths = {}
 
     # --- reading ---------------------------------------------------------
 
@@ -141,6 +161,150 @@ class Desk(object):
         path = os.path.join(manifest.path(self.data, "cuts", self.repo), name)
         return path if os.path.isfile(path) else None
 
+    # --- setup, runs and captures -------------------------------------------
+
+    def _rel(self, path):
+        return os.path.relpath(path, self.repo).replace(os.sep, "/")
+
+    def setup(self):
+        settings = self.data.get("godot") or {}
+        tools = {}
+        for name in ("ffmpeg", "ffprobe", "godot"):
+            try:
+                found, source = media.locate(name)
+                tools[name] = {"found": True, "path": found, "source": source}
+            except media.ToolError as exc:
+                tools[name] = {"found": False, "error": str(exc)}
+            tools[name]["env"] = media.TOOLS[name][0]
+            tools[name]["saved"] = config.tool(name)
+        project = os.path.normpath(os.path.join(self.repo, settings.get("project", ".")))
+        try:
+            backend = vault.backend_report()
+        except Exception as exc:  # a broken keyring must not take the screen down
+            backend = {"backend": "unavailable", "recommended": False, "note": str(exc)}
+        return {
+            "tools": tools,
+            "config": config.location(),
+            "allow": self.data.get("allow") or [],
+            "verbs": list(manifest.VERBS),
+            "export": settings.get("export"),
+            "project": self._rel(project),
+            "project_found": os.path.isfile(os.path.join(project, "project.godot")),
+            "runs": len(self.data.get("runs") or {}),
+            "secrets": [dict(vault.status(n), about=vault.KNOWN.get(n, ""),
+                             typed=n in TYPED_SECRETS) for n in sorted(vault.KNOWN)],
+            "vault": backend,
+            "connect": dict(self.connect),
+        }
+
+    def _length(self, path, side):
+        if side.get("seconds"):
+            return side["seconds"]
+        stamp = (os.path.getmtime(path), os.path.getsize(path))
+        cached = self.lengths.get(path)
+        if cached and cached[0] == stamp:
+            return cached[1]
+        try:
+            seconds = round(media.probe(path)["duration"], 3)
+        except media.ToolError:
+            seconds = None
+        self.lengths[path] = (stamp, seconds)
+        return seconds
+
+    def preview_path(self, name):
+        stem = os.path.splitext(name)[0]
+        return os.path.join(manifest.path(self.data, "captures", self.repo), ".previews",
+                            stem + ".mp4")
+
+    def runs(self):
+        runs = []
+        for name, run in sorted((self.data.get("runs") or {}).items()):
+            runs.append({"name": name, "scene": run.get("scene"),
+                         "seconds": run.get("seconds"),
+                         "resolution": run.get("resolution", "1920x1080"),
+                         "format": run.get("format", "avi")})
+        folder = manifest.path(self.data, "captures", self.repo)
+        found = []
+        if os.path.isdir(folder):
+            for entry in os.listdir(folder):
+                path = os.path.join(folder, entry)
+                if not CAPTURE_FILE.match(entry) or not os.path.isfile(path):
+                    continue
+                side = media.read_sidecar(path) or {}
+                found.append({
+                    "file": entry, "run": side.get("run"),
+                    "build": side.get("build"), "captured": side.get("captured"),
+                    "resolution": side.get("written") or side.get("resolution"),
+                    "bytes": os.path.getsize(path), "seconds": self._length(path, side),
+                    "preview": os.path.isfile(self.preview_path(entry)),
+                    "made": os.path.getmtime(path),
+                })
+        found.sort(key=lambda c: -c["made"])
+        return {"runs": runs, "captures": found,
+                "folder": self._rel(folder),
+                "allow": {v: manifest.allowed(self.data, v) for v in ("capture", "cut")}}
+
+    def capture_file(self, name):
+        """A capture by its file name in paths.captures, and nothing else."""
+        name = unquote(name or "")
+        if not CAPTURE_FILE.match(name):
+            raise ValueError("%r is not a capture's file name" % name)
+        path = os.path.join(manifest.path(self.data, "captures", self.repo), name)
+        if not os.path.isfile(path):
+            raise ValueError("there is no capture %r" % name)
+        return path
+
+    def preview_file(self, name):
+        name = unquote(name)
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.mp4$", name):
+            return None
+        path = self.preview_path(name)
+        return path if os.path.isfile(path) else None
+
+    def sounds(self):
+        """Sound files inside the repository, as repository-relative paths."""
+        out = []
+        for folder, dirs, files in os.walk(self.repo):
+            dirs[:] = sorted(d for d in dirs if d not in SOUND_SKIP and not d.startswith("."))
+            for entry in sorted(files):
+                if entry.lower().endswith(SOUND_TYPES):
+                    out.append(self._rel(os.path.join(folder, entry)))
+                    if len(out) >= MAX_SOUNDS:
+                        return out
+        return out
+
+    def _inside(self, rel, what):
+        """A repository-relative path that stays inside the repository."""
+        if not isinstance(rel, str) or not rel.strip():
+            raise ValueError("name the %s" % what)
+        root = os.path.realpath(self.repo)
+        path = os.path.realpath(os.path.join(root, rel.strip()))
+        if os.path.commonpath([root, path]) != root:
+            raise ValueError("the %s must be inside the repository" % what)
+        if not os.path.isfile(path):
+            raise ValueError("there is no %s %r" % (what, rel))
+        return path
+
+    def captions_path(self, name):
+        if not manifest.RUN_NAME.match(name or ""):
+            raise ValueError("cut name %r: use lower-case letters, digits, dash and "
+                             "underscore" % name)
+        return os.path.join(manifest.path(self.data, "cuts", self.repo), name + ".txt")
+
+    def captions(self, name):
+        path = self.captions_path(name)
+        if not os.path.isfile(path):
+            return {"name": name, "cues": [], "file": None}
+        return {"name": name, "file": self._rel(path),
+                "cues": [{"start": a, "end": b, "text": t} for a, b, t in captions.load(path)]}
+
+    def frame(self, body):
+        """One frame of the framing, before a cut runs. PNG bytes."""
+        source = self.capture_file(body.get("capture"))
+        return cut.frame(source, float(body.get("at") or 0),
+                         body.get("shape") or "vertical", body.get("fit") or "crop",
+                         float(body.get("focus", 0.5)))
+
     def page(self):
         html = open(PAGE, encoding="utf-8").read()
         boot = {
@@ -223,6 +387,152 @@ class Desk(object):
         threading.Thread(target=work, daemon=True).start()
         return {"state": "running"}
 
+    # --- setup ---------------------------------------------------------------
+
+    def save_godot(self, body):
+        """Save where Godot is on this machine, after asking it its version."""
+        value = (body.get("path") or "").strip().strip('"')
+        if not value:
+            config.set_tool("godot", None)
+            return self.setup()
+        if not os.path.isfile(value):
+            raise ValueError("%s is not a file" % value)
+        try:
+            done = subprocess.run([value, "--version"], capture_output=True, text=True,
+                                  timeout=30, stdin=subprocess.DEVNULL,
+                                  creationflags=jobs.NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("%s did not run: %s" % (value, exc))
+        version = (done.stdout or "").strip().splitlines()[-1:] or [""]
+        if done.returncode != 0 or not re.match(r"^\d+\.\d+", version[0]):
+            raise ValueError("%s did not answer --version like Godot does" % value)
+        config.set_tool("godot", value)
+        return dict(self.setup(), version=version[0])
+
+    def set_secret(self, body):
+        name = body.get("name")
+        if name not in TYPED_SECRETS:
+            raise ValueError("the desk sets only %s" % ", ".join(TYPED_SECRETS))
+        value = (body.get("value") or "").strip()
+        if not value:
+            raise ValueError("type a value for %s" % name)
+        vault.store_secret(name, value)
+        return vault.status(name)
+
+    def connect_youtube(self, open_browser=webbrowser.open):
+        """Run Google's consent flow in the background, as `--auth` does."""
+        manifest.require(self.data, "track", self.path)
+        for name in TYPED_SECRETS:
+            if vault.status(name)["source"] == "unset":
+                raise ValueError("set %s first" % name)
+        with self.lock:
+            if self.connect.get("state") == "waiting":
+                return dict(self.connect)
+            self.connect = {"state": "waiting", "url": None}
+
+        def opened(text):
+            url = text.rsplit("\n", 1)[-1].strip()
+            with self.lock:
+                self.connect["url"] = url if url.startswith("https://") else None
+
+        def work():
+            try:
+                youtube_track.authorise(opened, open_browser=open_browser)
+                result = {"state": "done"}
+            except Exception as exc:  # the page shows it
+                result = {"state": "failed", "error": str(exc)}
+            with self.lock:
+                self.connect = result
+
+        threading.Thread(target=work, daemon=True).start()
+        return {"state": "waiting"}
+
+    # --- captures and cuts ---------------------------------------------------
+
+    def start_capture(self, body):
+        manifest.require(self.data, "capture", self.path)
+        name = body.get("run")
+        manifest.run(self.data, name)  # refuses a run the manifest does not name
+
+        def work(job):
+            out, warnings = capture.capture(self.data, self.repo, name, runner=job.runner)
+            entry = os.path.basename(out)
+            try:
+                cut.preview(out, self.preview_path(entry), runner=job.runner)
+            except (cut.CutError, media.ToolError) as exc:
+                warnings.append("no preview for the Cut screen: %s" % exc)
+            return {"capture": entry, "warnings": warnings}
+
+        return self.work.start("capture", "capture %s" % name, work, steps=2).view()
+
+    def start_preview(self, body):
+        manifest.require(self.data, "cut", self.path)
+        source = self.capture_file(body.get("capture"))
+        entry = os.path.basename(source)
+
+        def work(job):
+            cut.preview(source, self.preview_path(entry), runner=job.runner)
+            return {"capture": entry, "preview": True}
+
+        return self.work.start("preview", "preview %s" % entry, work).view()
+
+    def start_cut(self, body):
+        manifest.require(self.data, "cut", self.path)
+        source = self.capture_file(body.get("capture"))
+        name = (body.get("name") or "").strip()
+        hook = (body.get("hook") or "").strip()
+        if not hook:
+            raise ValueError("a cut needs its hook: the opening idea the video tests")
+        caption_file = self.captions_path(name)  # also checks the name
+        shape = body.get("shape") or "both"
+        if shape not in ("both", "vertical", "horizontal"):
+            raise ValueError("shape must be both, vertical or horizontal")
+        shapes = ("vertical", "horizontal") if shape == "both" else (shape,)
+        fit = body.get("fit") or "crop"
+        if fit not in ("crop", "blur"):
+            raise ValueError("fit must be crop or blur")
+
+        def number(key, default=None):
+            value = body.get(key)
+            return default if value in (None, "") else float(value)
+
+        sound = body.get("sound")
+        sound = self._inside(sound, "sound") if sound else None
+        loop = body.get("loop")
+        loop = None if loop in (None, "", "auto") else bool(loop)
+        cues = []
+        for row in body.get("captions") or []:
+            text = (row.get("text") or "").strip()
+            if text:
+                cues.append((float(row["start"]), float(row["end"]), text))
+        if cues:
+            captions.plain(cues)  # refuses a caption that ends before it starts
+        kwargs = dict(
+            shapes=shapes, caption_file=caption_file if cues else None,
+            start=number("start", 0.0), length=number("length"), hook=hook,
+            fmt=(body.get("format") or "").strip() or None, sound=sound,
+            sound_name=(body.get("sound_name") or "").strip() or None,
+            sound_start=number("sound_start", 0.0), fit=fit,
+            focus=number("focus", 0.5), loop=loop, card=body.get("card", True) is not False)
+        # Check every number before the job starts, so a bad form fails here.
+        info = media.probe(source)
+        cut.plan(info["duration"], shapes[0], start=kwargs["start"], length=kwargs["length"],
+                 loop=loop, loop_seconds=manifest.cut_settings(self.data)["loop_seconds"])
+        if not 0.0 <= kwargs["focus"] <= 1.0:
+            raise ValueError("focus must be between 0 and 1")
+        if cues:
+            os.makedirs(os.path.dirname(caption_file), exist_ok=True)
+            captions.write(caption_file, cues)
+        elif os.path.isfile(caption_file):
+            os.remove(caption_file)  # the table was emptied, so the cut has none
+
+        def work(job):
+            made = cut.cut(self.data, self.repo, source, name, runner=job.runner, **kwargs)
+            return {"name": name, "files": [os.path.basename(p) for p, _, _ in made],
+                    "warnings": [w for _, _, ws in made for w in ws]}
+
+        return self.work.start("cut", "cut %s" % name, work, steps=len(shapes)).view()
+
 
 def make_handler(desk):
     class Handler(BaseHTTPRequestHandler):
@@ -246,7 +556,7 @@ def make_handler(desk):
                 self.send_header("Content-Security-Policy",
                                  "default-src 'self'; script-src 'unsafe-inline'; "
                                  "style-src 'self' 'unsafe-inline'; media-src 'self'; "
-                                 "img-src 'self' data:; connect-src 'self'")
+                                 "img-src 'self' data: blob:; connect-src 'self'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -317,6 +627,21 @@ def make_handler(desk):
                 if url.path == "/api/job":
                     with desk.lock:
                         return self._send(200, dict(desk.job))
+                if url.path == "/api/setup":
+                    return self._send(200, desk.setup())
+                if url.path == "/api/runs":
+                    return self._send(200, desk.runs())
+                if url.path == "/api/work":
+                    return self._send(200, desk.work.view())
+                if url.path == "/api/sounds":
+                    return self._send(200, desk.sounds())
+                if url.path == "/api/captions":
+                    return self._send(200, desk.captions(query.get("name", "")))
+                if url.path.startswith("/media/preview/"):
+                    path = desk.preview_file(url.path[len("/media/preview/"):])
+                    if path is None:
+                        return self._send(404, {"error": "no preview of that capture"})
+                    return self._media(path)
                 if url.path.startswith("/media/"):
                     path = desk.media_file(url.path[len("/media/"):])
                     if path is None:
@@ -358,6 +683,22 @@ def make_handler(desk):
                     return self._send(200, desk.post(body))
                 if url.path == "/api/manual":
                     return self._send(200, desk.manual(body))
+                if url.path == "/api/setup/godot":
+                    return self._send(200, desk.save_godot(body))
+                if url.path == "/api/secret":
+                    return self._send(200, desk.set_secret(body))
+                if url.path == "/api/youtube/connect":
+                    return self._send(200, desk.connect_youtube())
+                if url.path == "/api/capture":
+                    return self._send(200, desk.start_capture(body))
+                if url.path == "/api/preview":
+                    return self._send(200, desk.start_preview(body))
+                if url.path == "/api/cut":
+                    return self._send(200, desk.start_cut(body))
+                if url.path == "/api/work/cancel":
+                    return self._send(200, {"cancelled": desk.work.cancel()})
+                if url.path == "/api/frame":
+                    return self._send(200, desk.frame(body), "image/png")
             except ERRORS as exc:
                 return self._send(400, {"error": str(exc)})
             return self._send(404, {"error": "no such action"})
