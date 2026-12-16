@@ -18,7 +18,7 @@ captures, the cuts, the ledger, the metrics) stays in that repository.
 
 v0.1. Capture, cut, ledger, YouTube and Steam tracking, the report and the
 desk work and are tested, and capture and cut were run against a real Godot
-4.8. Upload
+4.8, from the command line and from the desk. Upload
 is not built yet (see [Upload](#upload)), and neither is a TikTok adapter (see
 [TikTok](#tiktok)).
 
@@ -29,13 +29,17 @@ uv tool install git+https://github.com/ostin-pil/madreel
 ```
 
 The name `madreel` is free on PyPI and will be claimed by the first release.
-madreel needs `ffmpeg` and `ffprobe` on the PATH (with libass, which every
-common build has), and Godot 4 for `capture`. It finds each one from an
-environment variable first (`MADREEL_FFMPEG`, `MADREEL_FFPROBE`,
-`MADREEL_GODOT`), so no manifest has to name where a program is installed.
+madreel needs `ffmpeg` and `ffprobe` (with libass, which every common build
+has), and Godot 4 for `capture`. It finds each one from an environment
+variable first (`MADREEL_FFMPEG`, `MADREEL_FFPROBE`, `MADREEL_GODOT`), then
+from a path saved on this machine by the desk's Setup screen, then from the
+PATH, so no manifest has to name where a program is installed.
+
+Then, inside a game repository that has a manifest:
 
 ```
-madreel check      # the manifest, and where ffmpeg, ffprobe and Godot are
+madreel desk --open    # the whole loop in a browser, Setup first if anything is missing
+madreel check          # or, in a terminal: the manifest, and where each program is
 ```
 
 ## The manifest
@@ -281,10 +285,24 @@ madreel desk                    # http://127.0.0.1:8766/
 madreel desk --open --theme marketing/desk-theme.css --port 8770
 ```
 
-A local page over one game repository, for the weekly round of choosing,
-posting and reading back. Run it inside the game's repository; it needs
-`report` in the manifest's `allow` list.
+A local page over one game repository that runs the whole loop, from capture
+to report. Run it inside the game's repository; it needs `report` in the
+manifest's `allow` list.
 
+- **Setup.** Shown first while a program the manifest needs is missing.
+  Where ffmpeg, ffprobe and Godot were found and how (the environment
+  variable, a path saved on this machine, or the PATH), a field to save
+  Godot's path after asking it for its version, the allow list, and the
+  credentials, set or unset. The YouTube client id and secret can be pasted
+  here; they go to the credential store and are never shown again.
+  *Connect YouTube* runs Google's consent in a new tab.
+- **Capture.** The manifest's runs as cards with a Capture button, and the
+  captures they made with their build, size and length. A capture also gets a
+  small H.264 preview, because browsers play neither Godot's AVI nor its OGV.
+- **Cut.** A capture in a player, with *Mark in* and *Mark out* for the
+  window; hook, format, sound, loop and end card in a form; captions in a
+  table, saved as `<name>.txt` beside the cut; and one frame of the framing
+  (shape, crop or blur, focus) taken from the capture before the cut runs.
 - **Cuts.** Every cut, newest first, both shapes side by side in looping
   players, with its hook, format, sound, captions, end card and the build it
   came from, and where it has been posted.
@@ -304,15 +322,26 @@ posting and reading back. Run it inside the game's repository; it needs
   marks, shared links and unmatched rows as `madreel report`.
 
 Every write goes through the same functions the command line calls, and each
-checks its own verb in `allow`: recording needs `ledger`, numbers need
-`track`. The desk starts no capture and no cut, which run Godot and ffmpeg for
-minutes and are better watched in a terminal. Google's consent (`track youtube
---auth`) also stays in the terminal.
+checks its own verb in `allow`: capturing needs `capture`, cutting `cut`,
+recording `ledger`, numbers and Connect `track`. A capture or a cut runs in
+the background, one at a time, in a strip under the header that shows its
+progress (Godot's frames counted in the AVI as it grows, ffmpeg's own progress
+for a cut), the tail of its log and a Cancel button. Cancel stops the program
+and everything it started, and deletes the half-written file. The page can
+name only what the manifest names: a run by its name, a capture by its file
+in `paths.captures`, a sound inside the repository.
+
+Godot's saved path lives in madreel's config file for this machine
+(`%APPDATA%\madreel\config.json` on Windows,
+`~/Library/Application Support/madreel/` on macOS, `~/.config/madreel/`
+elsewhere),
+never in the repository. `MADREEL_GODOT` still wins when it is set, and Setup
+says which of the two is in use.
 
 The server answers only on 127.0.0.1, every write must carry the token the page
 was served with, and a request naming another host is refused, so a page open
 in another tab cannot write to it. Videos stream with range requests, and only
-files named like cuts inside `paths.cuts` are served. The page loads nothing
+cuts in `paths.cuts` and the previews of captures are served. The page loads nothing
 from the internet. Its look is a set of `--desk-*` CSS properties (colours and
 fonts), and `--theme` serves a CSS file that sets them, so a game can dress the
 desk in its own design without madreel knowing the game.
