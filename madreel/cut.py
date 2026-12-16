@@ -178,6 +178,54 @@ def command(ffmpeg, source, out, p, graph, sound=None, sound_start=0.0, card_ima
     return argv
 
 
+def preview_command(ffmpeg, source, out, seconds):
+    """A small H.264 copy of a capture that a browser can play and scrub.
+
+    Godot writes MJPEG in AVI or Theora in OGV, and browsers play neither, so
+    the desk's Cut screen plays this instead. A keyframe every half second
+    keeps scrubbing exact enough to mark in and out points by eye.
+    """
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", source,
+            "-vf", "scale=-2:'min(540,ih)':flags=bilinear,format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+            "-g", str(FPS // 2), "-c:a", "aac", "-b:a", "96k",
+            "-movflags", "+faststart", "-t", _num(seconds), out]
+
+
+def preview(source, out, runner=subprocess.run):
+    info = media.probe(source)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    done = runner(preview_command(media.find("ffmpeg"), source, out, info["duration"]),
+                  capture_output=True, text=True)
+    if done.returncode != 0 or not os.path.isfile(out):
+        raise CutError("ffmpeg could not make a preview of %s:\n%s"
+                       % (source, (done.stderr or "").strip()))
+    return out
+
+
+def frame_command(ffmpeg, source, at, shape, fit="crop", focus=0.5, scale=0.5):
+    """One frame of a cut's framing, as PNG on stdout, before the cut runs."""
+    if shape not in SHAPES:
+        raise CutError("unknown shape %r; use vertical or horizontal" % shape)
+    if not 0.0 <= float(focus) <= 1.0:
+        raise CutError("focus must be between 0 and 1")
+    width, height = SHAPES[shape]
+    graph = "%s,scale=%d:%d" % (_frame(width, height, fit, focus),
+                                int(width * scale), int(height * scale))
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", _num(max(0.0, at)),
+            "-i", source, "-frames:v", "1", "-filter_complex", "[0:v]" + graph,
+            "-f", "image2pipe", "-c:v", "png", "-"]
+
+
+def frame(source, at, shape, fit="crop", focus=0.5):
+    done = subprocess.run(frame_command(media.find("ffmpeg"), source, at, shape, fit, focus),
+                          capture_output=True)
+    if done.returncode != 0 or not done.stdout:
+        raise CutError("ffmpeg could not take a frame at %.2f s: %s"
+                       % (at, done.stderr.decode("utf-8", "replace").strip()))
+    return done.stdout
+
+
 def cut(data, repo, source, name, shapes=("vertical", "horizontal"), caption_file=None,
         start=0.0, length=None, hook=None, fmt=None, sound=None, sound_name=None,
         sound_start=0.0, fit="crop", focus=0.5, loop=None, card=True, runner=subprocess.run):

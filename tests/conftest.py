@@ -93,6 +93,16 @@ def never_a_real_vault(monkeypatch):
     monkeypatch.setattr(secrets, "_STORE", None)
 
 
+@pytest.fixture(autouse=True)
+def never_this_machines_config(monkeypatch, tmp_path_factory):
+    """Each test gets its own madreel config, so a path saved on the machine
+    running the suite never decides where a test finds Godot."""
+    folder = tmp_path_factory.mktemp("config")
+    monkeypatch.setenv("MADREEL_CONFIG", os.path.join(str(folder), "config.json"))
+    for name in ("MADREEL_GODOT",):
+        monkeypatch.delenv(name, raising=False)
+
+
 # A ramp that slides sideways a few levels a frame, so every pixel changes over
 # time. ffmpeg's test pattern is mostly still colour bars in the middle, where a
 # vertical crop looks.

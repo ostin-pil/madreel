@@ -165,9 +165,11 @@ def capture(data, repo, name, godot=None, runner=subprocess.run, now=None):
 
     warnings = []
     written = None
+    seconds = None
     try:
         info = media.probe(out)
         written = "%dx%d" % (info["width"], info["height"])
+        seconds = round(info["duration"], 3)
     except media.ToolError:
         warnings.append("ffprobe could not read the movie, so its size was not checked")
     if written and written != "%dx%d" % (width, height):
@@ -183,6 +185,7 @@ def capture(data, repo, name, godot=None, runner=subprocess.run, now=None):
         "fps": FPS,
         "resolution": "%dx%d" % (width, height),
         "written": written,
+        "seconds": seconds,
         "build": build_identity(repo),
         "exported_build": bool(export),
         "captured": now.isoformat(timespec="seconds"),

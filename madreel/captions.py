@@ -83,6 +83,29 @@ def _srt(raw):
     return cues
 
 
+def plain(cues):
+    """Cues as madreel's plain format, the text `load` reads back."""
+    lines = ["# start  end  text, in seconds from the start of the cut"]
+    for start, end, text in sorted(cues):
+        if end <= start:
+            raise CaptionError("the caption %r ends before it starts" % text)
+        text = str(text).replace("\r", "").strip().replace("\n", "\\n")
+        if not text:
+            raise CaptionError("a caption has no text")
+        lines.append("%-6s %-6s %s" % (_short(start), _short(end), text))
+    return "\n".join(lines) + "\n"
+
+
+def _short(value):
+    return ("%.2f" % float(value)).rstrip("0").rstrip(".") or "0"
+
+
+def write(path, cues):
+    with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(plain(cues))
+    return path
+
+
 def clip(cues, length):
     """Cues inside a cut of `length` seconds, and the texts that fell outside."""
     kept, dropped = [], []
