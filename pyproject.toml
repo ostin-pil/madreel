@@ -34,5 +34,16 @@ madreel = "madreel.cli:main"
 [tool.setuptools.packages.find]
 include = ["madreel*"]
 
+# The desk's page is not Python, so discovery does not ship it on its own.
+[tool.setuptools.package-data]
+"madreel.desk" = ["*.html"]
+
+# uv caches the wheel it builds from this checkout and, by default, rebuilds it
+# only when this file changes. So `uv run --with . madreel desk` served the
+# desk's old page and old code after an edit (session 2; klin met the same in
+# its session 14). The source files are cache keys too, so an edit is a rebuild.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "madreel/**/*.py" }, { file = "madreel/**/*.html" }]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

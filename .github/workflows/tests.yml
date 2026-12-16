@@ -69,6 +69,9 @@ jobs:
               "madreel/track/__init__.py",
               "madreel/track/youtube.py",
               "madreel/track/steam.py",
+              "madreel/desk/__init__.py",
+              # Not Python, so only package-data ships it.
+              "madreel/desk/desk.html",
           ]
           missing = [n for n in need if n not in names]
           if missing:

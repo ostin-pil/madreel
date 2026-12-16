@@ -16,8 +16,9 @@ captures, the cuts, the ledger, the metrics) stays in that repository.
 
 ## Status
 
-v0.1. Capture, cut, ledger, YouTube and Steam tracking, and the report work
-and are tested, and capture and cut were run against a real Godot 4.8. Upload
+v0.1. Capture, cut, ledger, YouTube and Steam tracking, the report and the
+desk work and are tested, and capture and cut were run against a real Godot
+4.8. Upload
 is not built yet (see [Upload](#upload)), and neither is a TikTok adapter (see
 [TikTok](#tiktok)).
 
@@ -183,7 +184,8 @@ and the report keeps those wishlists apart (see [Report](#report)).
 ## Track
 
 Every run appends snapshots to `paths.metrics`, so the file is a history. The
-report reads the newest snapshot for each video.
+report reads the newest value of each number for each video and source, so an
+entry that carries only today's views keeps the wishlists typed last week.
 
 ### YouTube
 
@@ -271,6 +273,49 @@ wishlists get their own line and are never split among the videos. Steam rows
 whose `utm_content` is in no record are listed too. A group under 1,000 views is
 marked thin, because a ratio from a few hundred views is mostly noise. The
 average percentage viewed is weighted by views.
+
+## Desk
+
+```
+madreel desk                    # http://127.0.0.1:8766/
+madreel desk --open --theme marketing/desk-theme.css --port 8770
+```
+
+A local page over one game repository, for the weekly round of choosing,
+posting and reading back. Run it inside the game's repository; it needs
+`report` in the manifest's `allow` list.
+
+- **Cuts.** Every cut, newest first, both shapes side by side in looping
+  players, with its hook, format, sound, captions, end card and the build it
+  came from, and where it has been posted.
+- **Record as posted.** From a cut's player, a form for the platform (only the
+  ones that take that shape), the URL, the date and the rest. It writes the
+  ledger record and shows the Steam link to put under the video, with a copy
+  button.
+- **Ledger.** Every posted video with its newest views, average percentage
+  viewed and wishlists, filtered by hook, format, platform, sound, date or
+  text. *Refresh YouTube* reads YouTube in the background, and a Steam UTM
+  export dropped on the page is read in, with a copy kept under
+  `marketing/steam/` beside the metrics.
+- **One video.** Its numbers, views over time, YouTube's retention curve, its
+  tracked link, and a form to type numbers in from TikTok's or any other
+  platform's own analytics.
+- **Report.** The ranking, by hook or any other grouping, with the same thin
+  marks, shared links and unmatched rows as `madreel report`.
+
+Every write goes through the same functions the command line calls, and each
+checks its own verb in `allow`: recording needs `ledger`, numbers need
+`track`. The desk starts no capture and no cut, which run Godot and ffmpeg for
+minutes and are better watched in a terminal. Google's consent (`track youtube
+--auth`) also stays in the terminal.
+
+The server answers only on 127.0.0.1, every write must carry the token the page
+was served with, and a request naming another host is refused, so a page open
+in another tab cannot write to it. Videos stream with range requests, and only
+files named like cuts inside `paths.cuts` are served. The page loads nothing
+from the internet. Its look is a set of `--desk-*` CSS properties (colours and
+fonts), and `--theme` serves a CSS file that sets them, so a game can dress the
+desk in its own design without madreel knowing the game.
 
 ## Upload
 

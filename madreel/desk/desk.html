@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>madreel desk</title>
+<style>
+/* madreel's own look is plain. A game's theme (`madreel desk --theme`) sets the --desk-* properties. */
+:root{
+  --desk-ground:#e7e7e4;--desk-panel:#f3f3f0;--desk-sheet:#fbfbf9;--desk-ink:#1c1e21;--desk-dim:#5b6067;--desk-rule:#b8bbbf;
+  --desk-accent:#2f5d8a;--desk-on-accent:#ffffff;--desk-good:#2e7d4f;--desk-warn:#8a5d00;--desk-bad:#b3261e;
+  --desk-bar:#2f5d8a;--desk-stage:#202226;--desk-focus:#2f5d8a;
+  --desk-font-ui:system-ui,"Segoe UI",sans-serif;--desk-font-head:var(--desk-font-ui);--desk-font-mono:ui-monospace,Consolas,monospace;
+  --desk-radius:0;--desk-rule-width:1px}
+@media (prefers-color-scheme:dark){:root{
+  --desk-ground:#15171a;--desk-panel:#202328;--desk-sheet:#272b31;--desk-ink:#e9ecef;--desk-dim:#a2aab3;--desk-rule:#4b525a;
+  --desk-accent:#7fb0e0;--desk-on-accent:#101215;--desk-good:#6fd39a;--desk-warn:#f0b84a;--desk-bad:#ff8a7d;
+  --desk-bar:#7fb0e0;--desk-stage:#0c0d0f;--desk-focus:#f0b84a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk-ground);color:var(--desk-ink);font:15px/20px var(--desk-font-ui)}
+:focus-visible{outline:2px solid var(--desk-focus);outline-offset:2px}
+a{color:var(--desk-accent)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);border-radius:var(--desk-radius);padding:4px 10px;cursor:pointer}
+button.primary{background:var(--desk-accent);color:var(--desk-on-accent);border-color:var(--desk-accent)}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);border-radius:var(--desk-radius);padding:4px 6px;min-width:0}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:8px 16px;background:var(--desk-panel);border-bottom:var(--desk-rule-width) solid var(--desk-rule);position:sticky;top:0;z-index:2}
+.brand{font:600 18px/24px var(--desk-font-head);margin:0}
+.brand small{font-weight:400;color:var(--desk-dim);margin-left:6px}
+nav{display:flex;gap:4px}
+nav a{padding:4px 10px;text-decoration:none;color:var(--desk-dim);border-bottom:2px solid transparent}
+nav a[aria-current="page"]{color:var(--desk-ink);border-bottom-color:var(--desk-accent)}
+.counts{display:flex;gap:18px;margin-left:auto;color:var(--desk-dim)}
+.counts b{font:400 20px/20px var(--desk-font-mono);color:var(--desk-ink);margin-right:4px}
+main{padding:16px;max-width:1500px;margin:0 auto}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:12px}
+.status{color:var(--desk-dim);font-size:13px}
+.status.bad{color:var(--desk-bad)} .status.good{color:var(--desk-good)}
+.empty{color:var(--desk-dim);padding:24px;border:var(--desk-rule-width) dashed var(--desk-rule);text-align:center}
+.cut{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);border-radius:var(--desk-radius);padding:12px;margin-bottom:16px;display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:16px}
+.cut h2{font:600 17px/22px var(--desk-font-head);margin:0 0 6px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;margin:0}
+.facts dt{color:var(--desk-dim)} .facts dd{margin:0;overflow-wrap:anywhere}
+.mono{font-family:var(--desk-font-mono);font-size:13px}
+.players{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.player{display:grid;gap:6px}
+.player video{background:var(--desk-stage);display:block}
+.player.vertical video{height:360px;aspect-ratio:9/16}
+.player.horizontal video{width:480px;max-width:100%;aspect-ratio:16/9}
+.player .bar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--desk-dim)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.chip{font-size:12px;padding:0 6px;border:var(--desk-rule-width) solid var(--desk-rule);border-radius:var(--desk-radius)}
+.chip.posted{border-color:var(--desk-good);color:var(--desk-good)}
+ul.caps{margin:4px 0 0;padding-left:18px;font-size:13px}
+table{border-collapse:collapse;width:100%;background:var(--desk-sheet)}
+th,td{text-align:left;padding:5px 8px;border-bottom:var(--desk-rule-width) solid var(--desk-rule);vertical-align:top}
+th{font-weight:600;color:var(--desk-dim);font-size:13px;background:var(--desk-panel);position:sticky;top:41px}
+td.num,th.num{text-align:right;font-family:var(--desk-font-mono)}
+tbody tr.go{cursor:pointer} tbody tr.go:hover{background:var(--desk-panel)}
+tr.thin td{color:var(--desk-dim)}
+.filters{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.filters label{display:flex;gap:4px;align-items:center;font-size:13px;color:var(--desk-dim)}
+.drop{border:2px dashed var(--desk-rule);padding:8px 12px;color:var(--desk-dim);font-size:13px}
+.drop.over{border-color:var(--desk-accent);color:var(--desk-ink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;align-items:start}
+.panel{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);padding:12px}
+.panel h3{font:600 14px/18px var(--desk-font-head);margin:0 0 8px;color:var(--desk-dim)}
+svg.chart{width:100%;height:auto;display:block}
+svg.chart text{fill:var(--desk-dim);font:11px var(--desk-font-mono)}
+svg.chart .axis{stroke:var(--desk-rule)} svg.chart .line{fill:none;stroke:var(--desk-accent);stroke-width:2}
+svg.chart .line2{fill:none;stroke:var(--desk-warn);stroke-width:1.5;stroke-dasharray:4 3}
+svg.chart .dot{fill:var(--desk-accent)}
+.ratio{display:flex;align-items:center;gap:6px}
+.ratio span.b{display:inline-block;height:10px;background:var(--desk-bar)}
+form.fields{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
+form.fields .wide{grid-column:1/-1}
+dialog{border:var(--desk-rule-width) solid var(--desk-rule);background:var(--desk-panel);color:var(--desk-ink);padding:16px;max-width:560px;width:92vw}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h2{margin:0 0 12px;font:600 17px/22px var(--desk-font-head)}
+details summary{cursor:pointer;color:var(--desk-dim);font-size:13px}
+.link-out{display:flex;gap:6px;align-items:center}
+.link-out input{flex:1;font-family:var(--desk-font-mono);font-size:12px}
+.notice{padding:8px 12px;border-left:3px solid var(--desk-warn);background:var(--desk-sheet);margin:8px 0;font-size:13px}
+</style>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<header>
+  <h1 class="brand">madreel desk<small id="product"></small></h1>
+  <nav aria-label="Screens">
+    <a href="#cuts" data-screen="cuts">Cuts</a>
+    <a href="#ledger" data-screen="ledger">Ledger</a>
+    <a href="#report" data-screen="report">Report</a>
+  </nav>
+  <div class="counts" id="counts"></div>
+</header>
+<main id="main"></main>
+
+<dialog id="post-dialog" aria-labelledby="post-title">
+  <h2 id="post-title">Record as posted</h2>
+  <form class="fields" id="post-form" method="dialog"></form>
+</dialog>
+
+<script>
+"use strict";
+const BOOT = /*BOOT*/{};
+const $ = (sel, root) => (root || document).querySelector(sel);
+
+// Every node is built here and every value goes in as text, so nothing a
+// ledger or a sidecar holds can become markup.
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const SVG = "http://www.w3.org/2000/svg";
+function s(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+
+async function api(path, opts) {
+  opts = opts || {};
+  const init = {method: opts.method || "GET", headers: {}};
+  if (init.method !== "GET") init.headers["X-Madreel-Token"] = BOOT.token;
+  if (opts.json !== undefined) { init.body = JSON.stringify(opts.json); init.headers["Content-Type"] = "application/json"; }
+  if (opts.raw !== undefined) { init.body = opts.raw; init.headers["Content-Type"] = "text/csv"; }
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({error: "the desk sent something that is not JSON"}));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+const allowed = verb => (BOOT.allow || []).includes(verb);
+const fmt = n => (n === null || n === undefined) ? "-" : Number(n).toLocaleString("en-GB");
+const fixed = (n, d) => (n === null || n === undefined) ? "-" : Number(n).toFixed(d);
+const today = () => new Date().toISOString().slice(0, 10);
+const short = c => c ? String(c).slice(0, 8) : "-";
+
+let state = {cuts: [], ledger: []};
+
+function setStatus(el, text, kind) {
+  el.textContent = text || "";
+  el.classList.add("status");
+  el.classList.toggle("good", kind === "good");
+  el.classList.toggle("bad", kind === "bad");
+}
+
+// A message that has to outlive the redraw that follows a successful write.
+let flash = null;
+function takeFlash() { const f = flash; flash = null; return f; }
+
+function counts() {
+  const waiting = state.cuts.filter(c => !c.posted.length).length;
+  const views = state.ledger.reduce((a, r) => a + (r.views || 0), 0);
+  const wl = state.ledger.reduce((a, r) => a + (r.wishlists || 0), 0);
+  const box = $("#counts"); box.replaceChildren(
+    h("span", {}, h("b", {text: fmt(waiting)}), "cuts not posted"),
+    h("span", {}, h("b", {text: fmt(state.ledger.length)}), "videos posted"),
+    h("span", {}, h("b", {text: fmt(views)}), "views"),
+    h("span", {}, h("b", {text: fmt(wl)}), "wishlists"));
+}
+
+async function load() {
+  [state.cuts, state.ledger] = await Promise.all([api("/api/cuts"), api("/api/ledger")]);
+  counts();
+}
+
+// --- cuts ------------------------------------------------------------------
+
+function buildFacts(c) {
+  const b = c.build || {};
+  const commit = b.commit ? short(b.commit) + (b.dirty ? " (dirty)" : "") : "not recorded";
+  return h("dl", {class: "facts"},
+    h("dt", {text: "hook"}), h("dd", {text: c.hook || "-"}),
+    h("dt", {text: "format"}), h("dd", {text: c.format || "-"}),
+    h("dt", {text: "sound"}), h("dd", {text: c.sound || "none"}),
+    h("dt", {text: "end card"}), h("dd", {text: c.end_card || "none"}),
+    h("dt", {text: "run"}), h("dd", {text: c.run || "-"}),
+    h("dt", {text: "build"}), h("dd", {class: "mono", text: commit}));
+}
+
+function renderCuts(main) {
+  if (!state.cuts.length) {
+    main.append(h("div", {class: "empty"}, "No cuts yet. Make some with ",
+      h("code", {text: "madreel cut <capture> --name <name> --hook <hook>"}), "."));
+    return;
+  }
+  main.append(h("p", {class: "status"},
+    "Newest first. Videos play muted and loop; click one for sound. A cut becomes a ledger record when it is recorded as posted."));
+  for (const c of state.cuts) {
+    const players = h("div", {class: "players"});
+    for (const shape of ["vertical", "horizontal"]) {
+      const v = c.shapes[shape];
+      if (!v) continue;
+      const video = h("video", {src: "/media/" + encodeURIComponent(v.file) + "#t=0.1", muted: true, loop: true, controls: true,
+        playsinline: true, preload: "metadata", "aria-label": c.name + " " + shape});
+      video.muted = true;
+      players.append(h("div", {class: "player " + shape}, video,
+        h("div", {class: "bar"},
+          h("span", {text: shape + ", " + fixed(v.seconds, 2) + " s" + (v.loop ? ", loops" : "")}),
+          allowed("ledger") ? h("button", {onclick: () => openPost(c, shape), text: "Record as posted"}) : null)));
+    }
+    const posted = c.posted.length
+      ? h("div", {class: "chips"}, c.posted.map(p => h("a", {class: "chip posted", href: "#video/" + encodeURIComponent(p.id),
+          text: p.platform + " " + (p.posted || "")})))
+      : h("div", {class: "chips"}, h("span", {class: "chip", text: "not posted"}));
+    main.append(h("section", {class: "cut", "aria-label": c.name},
+      h("div", {}, h("h2", {text: c.name}), posted, buildFacts(c),
+        c.captions.length ? h("ul", {class: "caps"}, c.captions.map(t => h("li", {text: t}))) : null),
+      players));
+  }
+}
+
+// --- post --------------------------------------------------------------------
+
+function openPost(c, shape) {
+  const dlg = $("#post-dialog"), form = $("#post-form");
+  const platforms = BOOT.platforms.filter(p => (BOOT.shapes[p] || []).includes(shape));
+  const status = h("p", {class: "status wide", role: "status"});
+  const field = (label, input) => [h("label", {for: input.id, text: label}), input];
+  const platform = h("select", {id: "f-platform", required: true}, platforms.map(p => h("option", {value: p, text: p})));
+  const url = h("input", {id: "f-url", type: "url", placeholder: "https://..."});
+  const posted = h("input", {id: "f-posted", type: "date", value: today(), required: true});
+  const hook = h("input", {id: "f-hook", value: c.hook || "", required: true});
+  const format = h("input", {id: "f-format", value: c.format || ""});
+  const sound = h("input", {id: "f-sound", value: c.sound || ""});
+  const notes = h("textarea", {id: "f-notes", rows: 2});
+  const rid = h("input", {id: "f-id", placeholder: c.name + "-<platform>"});
+  const utm = h("input", {id: "f-utm", placeholder: "the record id"});
+  const result = h("div", {class: "wide"});
+  const save = h("button", {class: "primary", type: "submit", text: "Record"});
+  form.replaceChildren(
+    h("p", {class: "wide", style: "margin:0"}, h("b", {text: c.name}), " " + shape),
+    ...field("platform", platform), ...field("URL", url), ...field("posted", posted),
+    ...field("hook", hook), ...field("format", format), ...field("sound", sound), ...field("notes", notes),
+    h("details", {class: "wide"}, h("summary", {text: "id and tracking"}),
+      h("div", {class: "fields", style: "display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin-top:6px"},
+        ...field("record id", rid), ...field("utm_content", utm),
+        h("p", {class: "status wide", text: "Give several videos the same utm_content only when they share one link, such as a bio link. Their wishlists are then reported together and never split."}))),
+    status, result,
+    h("div", {class: "wide", style: "display:flex;gap:8px;justify-content:flex-end"},
+      h("button", {type: "button", onclick: () => dlg.close(), text: "Close"}), save));
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    save.disabled = true; setStatus(status, "Recording...");
+    try {
+      const out = await api("/api/post", {method: "POST", json: {
+        cut: c.name, shape, platform: platform.value, url: url.value, posted: posted.value,
+        hook: hook.value, format: format.value, sound: sound.value, notes: notes.value,
+        id: rid.value, utm_content: utm.value}});
+      setStatus(status, "Recorded " + out.record.id + ".", "good");
+      result.replaceChildren(out.steam_link ? linkBox("Put this Steam link under the video:", out.steam_link)
+        : h("p", {class: "status", text: "No steam.app_id in the manifest, so there is no tracked link."}));
+      await load();
+    } catch (err) { setStatus(status, err.message, "bad"); save.disabled = false; }
+  };
+  dlg.onclose = () => route();
+  dlg.showModal(); platform.focus();
+}
+
+function linkBox(label, link) {
+  const input = h("input", {readonly: true, value: link, "aria-label": "Steam link"});
+  const note = h("span", {class: "status"});
+  return h("div", {}, h("p", {class: "status", text: label, style: "margin:4px 0"}),
+    h("div", {class: "link-out"}, input, h("button", {type: "button", text: "Copy", onclick: async () => {
+      try { await navigator.clipboard.writeText(link); note.textContent = "copied"; }
+      catch (e) { input.select(); note.textContent = "press Ctrl+C"; }
+    }}), note));
+}
+
+// --- ledger ------------------------------------------------------------------
+
+const filters = {hook: "", format: "", platform: "", sound: "", from: "", to: "", text: ""};
+
+function renderLedger(main) {
+  const tools = h("div", {class: "toolbar"});
+  const note = takeFlash();
+  if (note) main.append(h("p", {class: "status " + note.kind, role: "status", text: note.text}));
+  if (allowed("track")) {
+    const ytStatus = h("span", {class: "status", role: "status"});
+    const yt = h("button", {text: "Refresh YouTube", onclick: () => refreshYouTube(yt, ytStatus)});
+    tools.append(yt, ytStatus, steamDrop());
+  } else {
+    tools.append(h("span", {class: "status", text: "The manifest does not allow track, so numbers are read only."}));
+  }
+  main.append(tools);
+  if (!state.ledger.length) {
+    main.append(h("div", {class: "empty", text: "Nothing posted yet. Record a cut as posted on the Cuts screen."}));
+    return;
+  }
+  const values = key => [...new Set(state.ledger.map(r => r[key]).filter(Boolean))].sort();
+  const pick = key => h("label", {}, key, h("select", {onchange: ev => { filters[key] = ev.target.value; draw(); }},
+    h("option", {value: "", text: "all"}), values(key).map(v => h("option", {value: v, text: v, selected: filters[key] === v}))));
+  const date = (key, label) => h("label", {}, label, h("input", {type: "date", value: filters[key],
+    onchange: ev => { filters[key] = ev.target.value; draw(); }}));
+  main.append(h("div", {class: "filters toolbar"}, pick("hook"), pick("format"), pick("platform"), pick("sound"),
+    date("from", "from"), date("to", "to"),
+    h("label", {}, "search", h("input", {type: "search", value: filters.text,
+      oninput: ev => { filters.text = ev.target.value.toLowerCase(); draw(); }}))));
+  const body = h("tbody");
+  main.append(h("table", {}, h("thead", {}, h("tr", {},
+    ["posted", "id", "platform", "shape", "hook", "format", "sound"].map(t => h("th", {text: t})),
+    ["views", "avg %", "wishlists"].map(t => h("th", {class: "num", text: t})))), body));
+  function draw() {
+    const rows = state.ledger.filter(r =>
+      (!filters.hook || r.hook === filters.hook) && (!filters.format || r.format === filters.format) &&
+      (!filters.platform || r.platform === filters.platform) && (!filters.sound || r.sound === filters.sound) &&
+      (!filters.from || (r.posted || "") >= filters.from) && (!filters.to || (r.posted || "") <= filters.to) &&
+      (!filters.text || JSON.stringify([r.id, r.hook, r.format, r.notes, r.url]).toLowerCase().includes(filters.text)));
+    body.replaceChildren(...rows.map(r => {
+      const go = () => { location.hash = "#video/" + encodeURIComponent(r.id); };
+      return h("tr", {class: "go", tabindex: 0, onclick: go, onkeydown: ev => { if (ev.key === "Enter") go(); }},
+        h("td", {class: "mono", text: r.posted}), h("td", {text: r.id}), h("td", {text: r.platform}), h("td", {text: r.shape}),
+        h("td", {text: r.hook}), h("td", {text: r.format || "-"}), h("td", {text: r.sound || "-"}),
+        h("td", {class: "num", text: fmt(r.views)}), h("td", {class: "num", text: fixed(r.average_view_percentage, 1)}),
+        h("td", {class: "num", text: r.shared_link ? "shared link" : fmt(r.wishlists)}));
+    }));
+    if (!rows.length) body.append(h("tr", {}, h("td", {colspan: 10, class: "status", text: "No video matches these filters."})));
+  }
+  draw();
+}
+
+async function refreshYouTube(button, status) {
+  button.disabled = true; setStatus(status, "Reading YouTube...");
+  try {
+    let job = await api("/api/youtube", {method: "POST"});
+    while (job.state === "running") { await new Promise(r => setTimeout(r, 1000)); job = await api("/api/job"); }
+    if (job.state === "failed") throw new Error(job.error);
+    flash = {kind: "good", text: "Read " + job.snapshots + " video(s) from YouTube."};
+    await load(); route();
+  } catch (err) { setStatus(status, err.message, "bad"); }
+  finally { button.disabled = false; }
+}
+
+function steamDrop() {
+  const status = h("span", {class: "status", role: "status"});
+  const from = h("input", {type: "date", "aria-label": "export from"});
+  const to = h("input", {type: "date", "aria-label": "export to"});
+  const file = h("input", {type: "file", accept: ".csv,text/csv", "aria-label": "Steam UTM export"});
+  const box = h("div", {class: "drop"}, "Steam UTM export: drop the .csv here or ", file, " covering ", from, " to ", to, " ", status);
+  async function send(f) {
+    if (!f) return;
+    setStatus(status, "Reading " + f.name + "...");
+    try {
+      const q = new URLSearchParams({from: from.value, to: to.value});
+      const out = await api("/api/steam?" + q, {method: "POST", raw: await f.text()});
+      flash = {kind: "good", text: "Steam export: " + out.snapshots.length + " tracked link(s) read; a copy is kept at " + out.kept + "."};
+      await load(); route();
+    } catch (err) { setStatus(status, err.message, "bad"); }
+  }
+  file.addEventListener("change", () => send(file.files[0]));
+  box.addEventListener("dragover", ev => { ev.preventDefault(); box.classList.add("over"); });
+  box.addEventListener("dragleave", () => box.classList.remove("over"));
+  box.addEventListener("drop", ev => { ev.preventDefault(); box.classList.remove("over"); send(ev.dataTransfer.files[0]); });
+  return box;
+}
+
+// --- one video -----------------------------------------------------------------
+
+function lineChart(points, opts) {
+  // points: [[x, y], ...] with x and y numbers.
+  const W = 520, H = 220, L = 52, R = 12, T = 12, B = 28;
+  const svg = s("svg", {class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": opts.label});
+  if (!points.length) { svg.append(s("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, opts.empty)); return svg; }
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]).concat(opts.extraY || []);
+  const x0 = opts.xMin !== undefined ? opts.xMin : Math.min(...xs), x1 = opts.xMax !== undefined ? opts.xMax : Math.max(...xs);
+  const y1 = Math.max(...ys, opts.yMin || 0) * 1.08 || 1, y0 = 0;
+  const X = x => L + (x1 === x0 ? (W - L - R) / 2 : (x - x0) / (x1 - x0) * (W - L - R));
+  const Y = y => H - B - (y - y0) / (y1 - y0) * (H - T - B);
+  svg.append(s("line", {class: "axis", x1: L, y1: H - B, x2: W - R, y2: H - B}), s("line", {class: "axis", x1: L, y1: T, x2: L, y2: H - B}));
+  for (const t of [0, 0.5, 1]) {
+    const v = y0 + t * (y1 - y0);
+    svg.append(s("text", {x: L - 6, y: Y(v) + 4, "text-anchor": "end"}, opts.yFormat(v)));
+  }
+  svg.append(s("text", {x: L, y: H - 8}, opts.xFormat(x0)), s("text", {x: W - R, y: H - 8, "text-anchor": "end"}, opts.xFormat(x1)));
+  if (opts.ref !== undefined) svg.append(s("line", {class: "line2", x1: L, x2: W - R, y1: Y(opts.ref), y2: Y(opts.ref)}));
+  svg.append(s("polyline", {class: "line", points: points.map(p => X(p[0]) + "," + Y(p[1])).join(" ")}));
+  if (points.length < 40) for (const p of points) svg.append(s("circle", {class: "dot", cx: X(p[0]), cy: Y(p[1]), r: 3},
+    s("title", {}, opts.xFormat(p[0]) + ": " + opts.yFormat(p[1]))));
+  return svg;
+}
+
+async function renderVideo(main, id) {
+  let data;
+  try { data = await api("/api/video?id=" + encodeURIComponent(id)); }
+  catch (err) { main.append(h("p", {class: "status bad", text: err.message})); return; }
+  const r = data.record, snaps = data.snapshots;
+  main.append(h("p", {}, h("a", {href: "#ledger", text: "Ledger"}), " / " + r.id));
+  const note = takeFlash();
+  if (note) main.append(h("p", {class: "status " + note.kind, role: "status", text: note.text}));
+  const facts = h("dl", {class: "facts"},
+    ...[["posted", r.posted], ["platform", r.platform], ["shape", r.shape], ["hook", r.hook], ["format", r.format],
+        ["sound", r.sound], ["utm_content", r.utm_content], ["build", r.build && r.build.commit ? short(r.build.commit) : null],
+        ["notes", r.notes]].flatMap(([k, v]) => [h("dt", {text: k}), h("dd", {text: v || "-"})]),
+    h("dt", {text: "URL"}), h("dd", {}, r.url ? h("a", {href: r.url, target: "_blank", rel: "noopener noreferrer", text: r.url}) : "-"));
+  const cut = r.cut || {};
+  const name = cut.name && state.cuts.find(c => c.name === cut.name);
+  const shapeFile = name && name.shapes[r.shape];
+  const left = h("div", {class: "panel"}, h("h3", {text: "The video"}), facts,
+    shapeFile ? h("div", {class: "player " + r.shape, style: "margin-top:10px"},
+      h("video", {src: "/media/" + encodeURIComponent(shapeFile.file) + "#t=0.1", controls: true, loop: true, muted: true, playsinline: true, preload: "metadata"})) :
+      h("p", {class: "status", text: "The cut's file is not on this machine."}),
+    r.steam_link ? linkBox("Its tracked Steam link:", r.steam_link) : null);
+
+  const watch = snaps.filter(x => x.video === r.id && x.views !== undefined);
+  const views = lineChart(watch.map(x => [Date.parse(x.fetched), x.views]), {
+    label: "views over time", empty: "No views read yet.", yFormat: v => fmt(Math.round(v)),
+    xFormat: t => new Date(t).toISOString().slice(0, 10)});
+  const curveSnap = [...snaps].reverse().find(x => x.retention && x.retention.length);
+  const retention = lineChart(curveSnap ? curveSnap.retention : [], {
+    label: "audience retention", empty: r.platform.startsWith("youtube") ? "No retention yet; YouTube lags 48 to 72 hours." : "Retention comes from YouTube only.",
+    xMin: 0, xMax: 1, ref: 1, extraY: [1], yFormat: v => Math.round(v * 100) + "%", xFormat: x => Math.round(x * 100) + "%"});
+  const wl = snaps.filter(x => x.source === "steam-utm").slice(-1)[0];
+  // As the report reads it: the newest value of each number, from the source
+  // of the newest entry, so typing only today's views keeps last week's rest.
+  const newestSource = (watch.slice(-1)[0] || {}).source;
+  const latest = watch.filter(x => x.source === newestSource).reduce((acc, x) => Object.assign(acc, x), {});
+  if (watch.length && !(watch.slice(-1)[0].note)) delete latest.note;
+  const numbers = h("dl", {class: "facts"},
+    ...[["views", fmt(latest.views)], ["engaged views", fmt(latest.engaged_views)],
+        ["average viewed", latest.average_view_percentage !== undefined ? fixed(latest.average_view_percentage, 1) + "%" : "-"],
+        ["average duration", latest.average_view_duration !== undefined ? fixed(latest.average_view_duration, 1) + " s" : "-"],
+        ["likes", fmt(latest.likes)], ["comments", fmt(latest.comments)], ["shares", fmt(latest.shares)],
+        ["wishlists", wl ? fmt(wl.wishlists) + " (Steam export" + (wl.period && wl.period.to ? " to " + wl.period.to : ", read " + wl.fetched.slice(0, 10)) + ")" : (latest.wishlists !== undefined ? fmt(latest.wishlists) + " (typed)" : "-")],
+        ["read", latest.fetched ? latest.fetched.slice(0, 16).replace("T", " ") + " from " + latest.source : "never"]]
+      .flatMap(([k, v]) => [h("dt", {text: k}), h("dd", {text: v})]));
+  const notes = watch.filter(x => x.note).slice(-1).map(x => h("div", {class: "notice", text: x.note}));
+  main.append(h("div", {class: "grid2"}, left,
+    h("div", {class: "panel"}, h("h3", {text: "Newest numbers"}), numbers, notes),
+    h("div", {class: "panel"}, h("h3", {text: "Views over time"}), views),
+    h("div", {class: "panel"}, h("h3", {text: "Audience retention" + (curveSnap ? ", " + curveSnap.fetched.slice(0, 10) : "")}), retention,
+      h("p", {class: "status", text: "Share of the audience still watching at each point; the dashed line is 100%. Above it means replays."})),
+    allowed("track") ? manualForm(r) : null));
+}
+
+function manualForm(r) {
+  const status = h("p", {class: "status wide", role: "status"});
+  const box = (key, label, step) => [h("label", {for: "m-" + key, text: label}),
+    h("input", {id: "m-" + key, name: key, type: "number", min: 0, step: step || 1, inputmode: "decimal"})];
+  const form = h("form", {class: "fields"},
+    ...box("views", "views"), ...box("average_view_percentage", "average viewed %", "0.1"),
+    ...box("average_view_duration", "average duration (s)", "0.1"), ...box("likes", "likes"),
+    ...box("comments", "comments"), ...box("shares", "shares"), ...box("wishlists", "wishlists"),
+    h("label", {for: "m-note", text: "note"}), h("input", {id: "m-note", name: "note"}),
+    status, h("div", {class: "wide"}, h("button", {class: "primary", type: "submit", text: "Add these numbers"})));
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const body = {id: r.id};
+    for (const el of form.querySelectorAll("input")) if (el.value !== "") body[el.name] = el.value;
+    try { await api("/api/manual", {method: "POST", json: body}); flash = {kind: "good", text: "Numbers added."}; await load(); route(); }
+    catch (err) { setStatus(status, err.message, "bad"); }
+  };
+  return h("div", {class: "panel"}, h("h3", {text: "Type numbers in"}),
+    h("p", {class: "status", text: "From the platform's own analytics, for TikTok and anything YouTube does not cover. Each entry is kept; the newest counts."}), form);
+}
+
+// --- report --------------------------------------------------------------------
+
+let reportBy = "hook";
+
+async function renderReport(main) {
+  const select = h("select", {onchange: ev => { reportBy = ev.target.value; route(); }},
+    BOOT.groups.map(g => h("option", {value: g, text: g, selected: g === reportBy})));
+  main.append(h("div", {class: "toolbar"}, h("label", {}, "rank by ", select),
+    h("span", {class: "status", text: "Wishlists per 1,000 views, from the newest numbers for each video."})));
+  let data;
+  try { data = await api("/api/report?by=" + encodeURIComponent(reportBy)); }
+  catch (err) { main.append(h("p", {class: "status bad", text: err.message})); return; }
+  if (!data.groups.length) { main.append(h("div", {class: "empty", text: "Nothing posted yet."})); return; }
+  const top = Math.max(...data.groups.map(g => g.wishlists_per_1k_views || 0), 0.0001);
+  main.append(h("table", {}, h("thead", {}, h("tr", {}, h("th", {class: "num", text: "#"}), h("th", {text: reportBy}),
+    ["videos", "views", "wishlists"].map(t => h("th", {class: "num", text: t})), h("th", {text: "wishlists per 1k views"}),
+    h("th", {class: "num", text: "avg viewed %"}))),
+    h("tbody", {}, data.groups.map(g => h("tr", {class: g.thin ? "thin" : null},
+      h("td", {class: "num", text: g.rank}), h("td", {}, g[reportBy], g.thin ? h("span", {class: "status", text: "  thin: under " + fmt(data.thin) + " views"}) : null),
+      h("td", {class: "num", text: fmt(g.videos)}), h("td", {class: "num", text: fmt(g.views)}),
+      h("td", {class: "num", text: g.measured ? fmt(g.wishlists) : "-"}),
+      h("td", {}, g.wishlists_per_1k_views === null ? "-" : h("div", {class: "ratio"},
+        h("span", {class: "b", style: "width:" + Math.max(2, 160 * g.wishlists_per_1k_views / top) + "px"}),
+        h("span", {class: "mono", text: fixed(g.wishlists_per_1k_views, 2)}))),
+      h("td", {class: "num", text: fixed(g.average_view_percentage, 1)}))))));
+  const shared = Object.entries(data.shared_links || {});
+  if (shared.length) main.append(h("div", {class: "notice"}, h("b", {text: "Shared links. "}),
+    "These wishlists came through links several videos share, so they are given to no " + reportBy + ":",
+    h("ul", {}, shared.map(([utm, it]) => h("li", {text: utm + ": " + (it.wishlists === null ? "no data" : fmt(it.wishlists)) + " wishlists, from " + it.videos.join(", ")})))));
+  const unmatched = Object.entries(data.unmatched || {});
+  if (unmatched.length) main.append(h("div", {class: "notice"}, h("b", {text: "Not in the ledger. "}),
+    "Steam rows whose utm_content no record carries:",
+    h("ul", {}, unmatched.map(([utm, n]) => h("li", {text: utm + ": " + fmt(n) + " wishlists"})))));
+}
+
+// --- routing -------------------------------------------------------------------
+
+async function route() {
+  const dlg = $("#post-dialog");
+  if (dlg.open) { dlg.onclose = null; dlg.close(); }  // a dialog never follows you to another screen
+  const hash = decodeURIComponent(location.hash.slice(1)) || "cuts";
+  const screen = hash.split("/")[0];
+  for (const a of document.querySelectorAll("nav a"))
+    a.toggleAttribute("aria-current", a.dataset.screen === (screen === "video" ? "ledger" : screen)) && a.setAttribute("aria-current", "page");
+  const main = $("#main");
+  const fresh = h("div");
+  if (screen === "ledger") renderLedger(fresh);
+  else if (screen === "report") await renderReport(fresh);
+  else if (screen === "video") await renderVideo(fresh, hash.slice(6));
+  else renderCuts(fresh);
+  main.replaceChildren(...fresh.childNodes);
+}
+
+$("#product").textContent = BOOT.product ? " " + BOOT.product : "";
+if (!BOOT.theme) $('link[href="/theme.css"]').remove();
+window.addEventListener("hashchange", route);
+load().then(route).catch(err => $("#main").replaceChildren(h("p", {class: "status bad", text: err.message})));
+</script>
+</body>
+</html>

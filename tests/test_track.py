@@ -177,6 +177,17 @@ def test_metrics_append_and_latest_wins(tmp_path):
     assert metrics.latest(snaps)[("manual", "a")]["views"] == 99
 
 
+def test_a_partial_entry_keeps_the_older_numbers():
+    snaps = [
+        metrics.snapshot("manual", video="a", views=10, wishlists=4, average_view_percentage=64.5,
+                         note="first", fetched="2026-12-01T00:00:00+00:00"),
+        metrics.snapshot("manual", video="a", views=99, fetched="2026-12-02T00:00:00+00:00"),
+    ]
+    got = metrics.latest(list(reversed(snaps)))[("manual", "a")]
+    assert (got["views"], got["wishlists"], got["average_view_percentage"]) == (99, 4, 64.5)
+    assert got["fetched"] == "2026-12-02T00:00:00+00:00" and "note" not in got
+
+
 def test_unknown_metrics_are_refused():
     with pytest.raises(ValueError, match="completion"):
         metrics.snapshot("manual", video="a", completion=3)
