@@ -119,6 +119,29 @@ comments: the sentiment, and the references people made, actual or cultural.
 The owner left the rest of the list to the session, and it is Q-5.2 on the
 roadmap. No digest is made from YouTube comments until D-018 is ruled.
 
+**D-018. madreel applies to YouTube for derived metrics, and a person or a
+Claude Code session writes each digest.** Owner, 2026-12-17, ruling on session
+5's question.
+
+*As filed:* YouTube's developer policies say a client must not "access or use
+API Data to create new or derived data or metrics" (III.E.4.h), except an
+audited developer accepted for an analytics use case (III.L, from 1 June
+2026). That exception names sentiment read from comments as allowed, keeps it
+36 months, and still gives comment text 30 days; breaking it can cost quota or
+API access. Read at the source on 2026-12-17.
+
+The owner chose to apply, and session 5 drafted the answers
+(`research/2026-12-17_youtube-derived-metrics-application.md`) and wrote the
+privacy policy and terms the form asks for. Until YouTube accepts,
+`youtube-comments` refuses to be digested; the manifest's
+`accepted_for_derived_metrics: true` turns it on. The owner also chose who
+reads the comments: for now a Claude Code session the owner starts, from
+`madreel digest brief`, so madreel itself calls no model and holds no model
+key. The application asks YouTube whether that is allowed, and whether a digest
+of themes and references counts, and whether the report's wishlists per 1,000
+views needs the allowance. Both of madreel's own figures are labelled as
+madreel's wherever they are shown, which the allowance requires.
+
 ## OPEN
 
 **D-015. One desk for several game repositories?**
@@ -128,29 +151,6 @@ once, or stay one desk per repository?
 
 Filed by session 2, whose plan asked it and got no answer, so its default
 (one desk per repository) holds. Nothing built since depends on the answer.
-
-**D-018. How may a digest be made from YouTube comments, when YouTube forbids
-it without an audit?**
-
-*In short:* apply to YouTube for the analytics use case that allows it, or
-leave YouTube comments out of digests?
-
-Filed by session 5 on the owner's ruling D-017. YouTube's developer policies
-say a client must not "access or use API Data to create new or derived data or
-metrics" (III.E.4.h). Since 1 June 2026 there is one exception, for audited
-developers who applied for it (III.L). Its page names sentiment read from
-comments as allowed, lets it be kept for 36 months, and still gives the comment
-text 30 days. The penalty it names is less quota or the end of API access. All
-read at the source on 2026-12-17.
-
-This session's recommendation is to apply, since the audit form is free to
-send (*asserted*), and to build the digest so that each source says whether it
-may be digested, with `youtube-comments` off until YouTube accepts. Two things
-the pages leave open: whether a list of themes and references counts as a
-"derived metric", and whether comment text may go to a language model's
-provider. The application should ask both. The same rule, read strictly, also
-touches the report's wishlists per 1,000 views, which divides Steam's number by
-YouTube's, so the application should name that too.
 
 ## PROPOSED
 

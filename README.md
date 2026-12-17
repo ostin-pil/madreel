@@ -10,6 +10,10 @@ choosing. It records a scripted run from a Godot build, cuts it to both shapes
 with captions, a seamless loop and an end card, keeps a ledger of every video
 posted, reads back how each one did, and ranks the hooks by wishlists per view.
 
+madreel runs on your computer and collects nothing. It uses YouTube API
+Services: what it reads and keeps is in [PRIVACY.md](PRIVACY.md), and its
+terms, which include YouTube's, are in [TERMS.md](TERMS.md).
+
 madreel holds no game content. Each game repository that uses it carries a
 manifest saying what madreel may do there, and everything madreel writes (the
 captures, the cuts, the ledger, the metrics) stays in that repository.
@@ -349,6 +353,46 @@ fields of a reaction and what a read may raise are described at the top of
 (`uv tool install git+https://github.com/ostin-pil/madreel --with my-package`) and named in a manifest, it is
 read with the rest. Installing it alone runs nothing.
 
+### Digests
+
+```
+madreel digest brief pov-01-tiktok > brief.md
+madreel digest add pov-01-tiktok digest.json
+madreel digest show pov-01-tiktok
+```
+
+Comments go after 30 days. A digest is what stays: how many comments were
+positive, mixed or negative about the game, the video, the price and the wait;
+what people compared the game to, actual (a game, film, person, place, event)
+or cultural (a meme, a catchphrase, a genre, an era), and whether as praise or
+a complaint; whether they wishlisted it, and why not; their questions,
+requests, complaints and misreadings; the moments they named; and whether they
+repeated, answered or argued with the hook. Each item counts the comments it
+rests on.
+
+madreel writes no digest itself and runs no model. `digest brief` prints the
+rules, the shape and the kept comments, and a person or a Claude Code session
+reads it and writes the JSON. `digest add` refuses a digest that repeats eight
+words in a row from any comment, counts more comments than were read, or has a
+field the shape does not, so there is no place for who the commenters are. The
+video's own channel's replies are left out of every count.
+
+A digest is madreel's own reading, labelled so wherever it appears: in the
+trail, on the desk and in `digest show`. It is kept in
+`paths.reactions/digests/`, out of git, for as long as its sources allow.
+YouTube allows a digest of its comments only to a project it has accepted for
+derived metrics, so `youtube-comments` refuses until the manifest says so:
+
+```yaml
+reactions:
+  youtube-comments:
+    accepted_for_derived_metrics: true    # only once YouTube has said yes
+```
+
+A digest of YouTube comments is then kept 36 months at most. The application
+is drafted in
+[research/2026-12-17_youtube-derived-metrics-application.md](research/2026-12-17_youtube-derived-metrics-application.md).
+
 ## Report
 
 ```
@@ -375,7 +419,8 @@ videos share a link, madreel cannot say which video earned a wishlist, so those
 wishlists get their own line and are never split among the videos. Steam rows
 whose `utm_content` is in no record are listed too. A group under 1,000 views is
 marked thin, because a ratio from a few hundred views is mostly noise. The
-average percentage viewed is weighted by views.
+average percentage viewed is weighted by views. Wishlists per 1,000 views is
+madreel's own figure, and the report says so under the table.
 
 ## Desk
 

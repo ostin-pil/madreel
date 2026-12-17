@@ -58,23 +58,29 @@ numbered by the session that filed it, then:
 - ruling: D-013, D-016
 - done_when: `madreel track reactions` has read a real video's comments and replies, and the answer, with names removed, replaces the hand-built one in `tests/test_reactions.py`
 
-## Q-5.2. A digest of what people said, kept when the comments go
+## Q-5.3. Send the derived metrics application to YouTube
 
-- needs_user: yes (D-018 for YouTube, and who reads the comments: a Claude API key, or an agent session)
+- needs_user: yes (the owner's legal details, the Google Cloud project number, and screenshots of Google's consent page)
+- ruling: D-018
+- after: PR #4 merged, so `PRIVACY.md` and `TERMS.md` have their addresses
+- done_when: the form is sent, and the date sent and YouTube's answer are recorded in D-018
+
+## Q-5.4. The first real digest
+
+- needs_user: yes (YouTube's acceptance, or another reaction source with comments)
+- ruling: D-017, D-018
+- after: Q-5.1, Q-5.3
+- done_when: a Claude Code session has written a digest from `madreel digest brief` for a real video, `digest add` kept it, and what the brief or the shape got wrong is fixed
+
+## Q-5.5. Rank hooks by what people said
+
+- needs_user: no
 - ruling: D-017
-- after: D-018 for YouTube comments; another source need not wait
-- done_when: `madreel digest <record id>` writes one digest per video and read to a committed file, the trail shows it in place of comments that have gone, and the report can group hooks by it. A digest holds no comment text and no name, and nothing about who the commenters are (age, faith, politics, health and the like, which YouTube also forbids)
+- after: Q-5.4
+- done_when: `madreel report --by` takes a digest's sentiment or intent, and the desk's Report screen shows it, labelled as madreel's own figure
 
-A digest holds, each with how many comments it rests on:
+## Q-5.6. Say when YouTube's numbers have not been read for 30 days
 
-- sentiment, split by what it is about: the game, the video, the price or the wait
-- references: what is named, whether it is actual (a game, film, person, place, event) or cultural (a meme, a catchphrase, a genre, an era), and whether the comparison is praise or a complaint
-- intent: wishlisted, will buy, will not and why
-- questions: platform, release date, price, language, how it plays
-- requests and ideas
-- complaints and bugs seen in the footage
-- misreadings: what viewers took the game or the hook to be
-- moments: which second or scene people name
-- the hook: whether they repeat it, answer it or argue with it
-- languages the comments are in
-- how it was made: the dates covered, how many comments, and which model or person read them
+- needs_user: no
+- ruling: D-016
+- done_when: the desk and `madreel report` warn when a YouTube video's newest numbers are more than 30 days old, because YouTube expects a tool keeping them to check the consent every 30 days (III.E.4.b), and reading them again does that
