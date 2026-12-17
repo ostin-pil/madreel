@@ -3,7 +3,7 @@
     marketing/journal.jsonl   (paths.journal)
 
 Append-only JSON lines. A capture made, a cut version made, a post recorded,
-numbers read, and a desk job that failed or was cancelled each add one event.
+numbers read, reactions read (which videos, never what was said), and a desk job that failed or was cancelled each add one event.
 Every event carries when (`at`, local time with its offset), which madreel
 (`madreel`, the version), and from where (`by`: `cli` or `desk`), and the
 hashes that tie it to what it was made from. The desk's History screen reads
@@ -20,7 +20,7 @@ import os
 
 from . import __version__, manifest
 
-KINDS = ("capture", "cut", "post", "numbers", "job")
+KINDS = ("capture", "cut", "post", "numbers", "reactions", "digest", "job")
 
 _actor = {"by": "cli"}
 

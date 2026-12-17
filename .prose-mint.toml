@@ -11,6 +11,9 @@
 [scope]
 include = [
   "README.md",
+  "PRIVACY.md",
+  "TERMS.md",
+  "research/2026-12-17_youtube-derived-metrics-application.md",
   "research/2026-12-15_platform-apis.md",
   "docs/decisions.md",
   "docs/roadmap.md",

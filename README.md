@@ -10,14 +10,18 @@ choosing. It records a scripted run from a Godot build, cuts it to both shapes
 with captions, a seamless loop and an end card, keeps a ledger of every video
 posted, reads back how each one did, and ranks the hooks by wishlists per view.
 
+madreel runs on your computer and collects nothing. It uses YouTube API
+Services: what it reads and keeps is in [PRIVACY.md](PRIVACY.md), and its
+terms, which include YouTube's, are in [TERMS.md](TERMS.md).
+
 madreel holds no game content. Each game repository that uses it carries a
 manifest saying what madreel may do there, and everything madreel writes (the
 captures, the cuts, the ledger, the metrics) stays in that repository.
 
 ## Status
 
-v0.1. Capture, cut, ledger, YouTube and Steam tracking, the report and the
-desk work and are tested, and capture and cut were run against a real Godot
+v0.1. Capture, cut, ledger, YouTube and Steam tracking, reactions, the trail,
+the report and the desk work and are tested, and capture and cut were run against a real Godot
 4.8, from the command line and from the desk. Upload
 is not built yet (see [Upload](#upload)), and neither is a TikTok adapter (see
 [TikTok](#tiktok)).
@@ -55,8 +59,8 @@ The `allow` list says what madreel may do in that repository:
 | `capture` | run Godot to record a scripted run into `paths.captures` |
 | `cut` | write videos into `paths.cuts` |
 | `ledger` | write `paths.ledger` |
-| `track` | read YouTube and Steam data and append to `paths.metrics` |
-| `report` | read the ledger and the metrics |
+| `track` | read YouTube and Steam data into `paths.metrics`, and reactions into `paths.reactions` |
+| `report` | read the ledger, the metrics and the trail |
 
 A verb left out is refused, with the manifest's path in the message. The
 manifest is committed, often publicly, so madreel refuses one that holds a path
@@ -167,8 +171,8 @@ cancelled re-cut leaves the cut before it as it was.
 
 Everything madreel does in a game repository adds one line to
 `paths.journal` (`marketing/journal.jsonl` by default): a capture, a cut
-version, a post, a read of numbers, and a desk job that failed or was
-cancelled. Each line says when, which madreel, whether the command line or
+version, a post, a read of numbers, a read of reactions, and a desk job that
+failed or was cancelled. Each line says when, which madreel, whether the command line or
 the desk did it, and the hashes that tie it to what it was made from. The
 file is append-only JSON lines, so `jq` reads it as well as the desk does.
 
@@ -178,6 +182,36 @@ address. Captures, cuts, posts and numbers from before the journal existed are
 found from their sidecars and records and marked "found". Each cut also has a
 **Versions** screen that compares any two versions side by side, marking every
 setting that differs, with both versions' players.
+
+## Trail
+
+```
+madreel trail pov-01               # a cut: every version, everywhere it went
+madreel trail pov-01-tiktok        # one posted video, and the version it posted
+madreel trail pov-01 --json
+```
+
+The trail puts one cut or one video on one timeline, oldest first: the game's
+commit, the capture, the cut versions, the posts, each read of the numbers with
+what changed since the read before, and what people said, a day at a time.
+
+```
+2026-12-12 09:02  build 37b2b12643aa
+                    the lamp flickers
+2026-12-12 10:15  captured showcase-20261212-101502.avi
+2026-12-12 11:40  cut pov-01 v1 (vertical, horizontal)
+2026-12-13        posted pov-01-tiktok to tiktok
+2026-12-15 09:00  numbers for pov-01-tiktok from manual
+                    views 1,200, average viewed % 64
+2026-12-17 09:00  numbers for pov-01-tiktok from manual
+                    views 1,850 (+650), likes 40
+```
+
+Nothing is stored for it. Every step is read from the sidecars, the journal,
+the ledger, the metrics and the reactions, so a video posted before the trail
+existed has one. A step whose file is not on this machine is still shown, from
+the ledger record. When a cut and a record share a name, `--as cut` or
+`--as video` says which. The desk's **Trail** screen shows the same steps.
 
 ## Ledger
 
@@ -274,6 +308,91 @@ madreel track manual pov-01-tiktok --views 18400 --avg-percent 71 --shares 32
 `track manual` works for any record and any platform. The details and sources
 are in [research/2026-12-15_platform-apis.md](research/2026-12-15_platform-apis.md).
 
+### Reactions
+
+```
+madreel secret set youtube-api-key     # once
+madreel track reactions
+```
+
+A reaction is something a person said about a posted video. Each source of them
+is a plugin, and the manifest turns it on by name:
+
+```yaml
+reactions:
+  youtube-comments:
+    max_threads: 500      # per video, newest first
+```
+
+`youtube-comments` comes with madreel. It reads the public comments and replies
+on every YouTube record, with an API key from the same Google Cloud project.
+The consent above cannot read comments, and the only one that can also lets its
+holder post and delete, so madreel asks for a key instead. Restrict the key to
+the YouTube Data API v3 when you make it. A call costs 1 of the project's
+10,000 units a day and returns up to 100 threads.
+
+**Comments stay off the record.** YouTube lets a tool keep them for 30 days
+unless it reads them again, and git keeps everything for ever. So they go to
+`paths.reactions`, a folder madreel gives its own `.gitignore`. Every read
+replaces what was there, so a comment its author deleted goes too, and one not
+read again for 30 days is deleted the next time madreel opens the file. The
+author's name is never written. Each reaction links to the comment, where the
+person can be answered.
+
+**Writing a source.** A package registers an object under the
+`madreel.reactions` entry point:
+
+```toml
+[project.entry-points."madreel.reactions"]
+forum = "my_package:source"
+```
+
+The object has `wants(record)`, `read(record, settings)` and `keep_days`. The
+fields of a reaction and what a read may raise are described at the top of
+`madreel/reactions.py`. Installed beside madreel
+(`uv tool install git+https://github.com/ostin-pil/madreel --with my-package`) and named in a manifest, it is
+read with the rest. Installing it alone runs nothing.
+
+### Digests
+
+```
+madreel digest brief pov-01-tiktok > brief.md
+madreel digest add pov-01-tiktok digest.json
+madreel digest show pov-01-tiktok
+```
+
+Comments go after 30 days. A digest is what stays: how many comments were
+positive, mixed or negative about the game, the video, the price and the wait;
+what people compared the game to, actual (a game, film, person, place, event)
+or cultural (a meme, a catchphrase, a genre, an era), and whether as praise or
+a complaint; whether they wishlisted it, and why not; their questions,
+requests, complaints and misreadings; the moments they named; and whether they
+repeated, answered or argued with the hook. Each item counts the comments it
+rests on.
+
+madreel writes no digest itself and runs no model. `digest brief` prints the
+rules, the shape and the kept comments, and a person or a Claude Code session
+reads it and writes the JSON. `digest add` refuses a digest that repeats eight
+words in a row from any comment, counts more comments than were read, or has a
+field the shape does not, so there is no place for who the commenters are. The
+video's own channel's replies are left out of every count.
+
+A digest is madreel's own reading, labelled so wherever it appears: in the
+trail, on the desk and in `digest show`. It is kept in
+`paths.reactions/digests/`, out of git, for as long as its sources allow.
+YouTube allows a digest of its comments only to a project it has accepted for
+derived metrics, so `youtube-comments` refuses until the manifest says so:
+
+```yaml
+reactions:
+  youtube-comments:
+    accepted_for_derived_metrics: true    # only once YouTube has said yes
+```
+
+A digest of YouTube comments is then kept 36 months at most. The application
+is drafted in
+[research/2026-12-17_youtube-derived-metrics-application.md](research/2026-12-17_youtube-derived-metrics-application.md).
+
 ## Report
 
 ```
@@ -300,7 +419,8 @@ videos share a link, madreel cannot say which video earned a wishlist, so those
 wishlists get their own line and are never split among the videos. Steam rows
 whose `utm_content` is in no record are listed too. A group under 1,000 views is
 marked thin, because a ratio from a few hundred views is mostly noise. The
-average percentage viewed is weighted by views.
+average percentage viewed is weighted by views. Wishlists per 1,000 views is
+madreel's own figure, and the report says so under the table.
 
 ## Desk
 
@@ -317,8 +437,8 @@ manifest's `allow` list.
   Where ffmpeg, ffprobe and Godot were found and how (the environment
   variable, a path saved on this machine, or the PATH), a field to save
   Godot's path after asking it for its version, the allow list, and the
-  credentials, set or unset. The YouTube client id and secret can be pasted
-  here; they go to the credential store and are never shown again.
+  credentials, set or unset. The YouTube client id, secret and API key can be
+  pasted here; they go to the credential store and are never shown again.
   *Connect YouTube* runs Google's consent in a new tab.
 - **Capture.** The manifest's runs as cards with a Capture button, and the
   captures they made with their build, size and length. A capture also gets a
@@ -336,7 +456,8 @@ manifest's `allow` list.
   button.
 - **Ledger.** Every posted video with its newest views, average percentage
   viewed and wishlists, filtered by hook, format, platform, sound, date or
-  text. *Refresh YouTube* reads YouTube in the background, and a Steam UTM
+  text. *Refresh YouTube* reads YouTube in the background, *Read reactions*
+  reads the manifest's reaction sources, and a Steam UTM
   export dropped on the page is read in, with a copy kept under
   `marketing/steam/` beside the metrics.
 - **One video.** Its numbers, views over time, YouTube's retention curve, its
@@ -346,6 +467,8 @@ manifest's `allow` list.
   marks, shared links and unmatched rows as `madreel report`.
 - **History** and each cut's **Versions**, described under
   [Journal and history](#journal-and-history).
+- **Trail.** One cut or one video from its build to what people said about it,
+  with a chart of its views, described under [Trail](#trail).
 
 Every write goes through the same functions the command line calls, and each
 checks its own verb in `allow`: capturing needs `capture`, cutting `cut`,

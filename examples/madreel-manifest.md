@@ -15,7 +15,7 @@ product_name: Example Game
 #   capture  run Godot to record a scripted run
 #   cut      write videos under paths.cuts
 #   ledger   write paths.ledger
-#   track    read YouTube and Steam, and write paths.metrics
+#   track    read YouTube and Steam, and write paths.metrics and paths.reactions
 #   report   read the ledger and metrics
 allow: [capture, cut, ledger, track, report]
 
@@ -26,6 +26,7 @@ paths:
   captures: marketing/captures
   cuts: marketing/cuts
   journal: marketing/journal.jsonl   # everything madreel did here, one line each
+  reactions: marketing/reactions     # a folder of its own; madreel keeps it out of git
 
 godot:
   project: .            # the folder holding project.godot
@@ -48,6 +49,12 @@ cut:
     text: Wishlist on Steam
     # image: marketing/end-card.png   # a PNG instead of the text
     seconds: 3
+
+# Where to read what people said. Each name is a plugin installed with madreel
+# or beside it. Leave the block out to read none.
+reactions:
+  youtube-comments:
+    max_threads: 500      # per video, newest first
 
 steam:
   app_id: 480             # your game's app id

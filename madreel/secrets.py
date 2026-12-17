@@ -27,6 +27,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 KNOWN = {
     "youtube-client-id": "OAuth client id of a Desktop app in your Google Cloud project",
     "youtube-client-secret": "that client's secret",
+    "youtube-api-key": "an API key of the same project, for reading public comments",
     "youtube-refresh-token": "written by `madreel track youtube --auth`; never typed",
 }
 

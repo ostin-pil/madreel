@@ -15,19 +15,6 @@ numbered by the session that filed it, then:
 - `done_when:` what can be checked: a test that passes, a file that exists
 - `after:` optional, the items that must be done first
 
-## Q-4.1. Reactions from plugins, and YouTube comments as the first
-
-- needs_user: no
-- ruling: D-013
-- done_when: a `madreel.reactions` entry point is found and run for each source the manifest lists; the YouTube comments source appends reactions linked to ledger records; tests cover a fake source and the YouTube reader on recorded responses
-
-## Q-4.2. A Trail screen and `madreel trail <id>`
-
-- needs_user: no
-- ruling: D-014
-- after: Q-4.1
-- done_when: one cut or one video shows its build, capture, cut version, posts, numbers over time and reactions on one timeline, on the desk and in the terminal
-
 ## Q-4.3. Edit lists: segments from captures, with plugin edit steps
 
 - needs_user: no
@@ -65,8 +52,35 @@ numbered by the session that filed it, then:
 - ruling: D-001
 - done_when: a skill drives capture, cut, post, track and report against a manifest
 
-## Q-2.1. See the desk's players play in a visible browser tab
+## Q-5.1. Read real YouTube comments once
 
-- needs_user: yes (an automation tab was hidden in sessions 2 and 3, so Chrome deferred every video)
-- ruling: D-009
-- done_when: a cut and a capture's preview play and scrub on the desk
+- needs_user: yes (an API key, and a posted video that has comments)
+- ruling: D-013, D-016
+- done_when: `madreel track reactions` has read a real video's comments and replies, and the answer, with names removed, replaces the hand-built one in `tests/test_reactions.py`
+
+## Q-5.3. Send the derived metrics application to YouTube
+
+- needs_user: yes (the owner's legal details, the Google Cloud project number, and screenshots of Google's consent page)
+- ruling: D-018
+- after: PR #4 merged, so `PRIVACY.md` and `TERMS.md` have their addresses
+- done_when: the form is sent, and the date sent and YouTube's answer are recorded in D-018
+
+## Q-5.4. The first real digest
+
+- needs_user: yes (YouTube's acceptance, or another reaction source with comments)
+- ruling: D-017, D-018
+- after: Q-5.1, Q-5.3
+- done_when: a Claude Code session has written a digest from `madreel digest brief` for a real video, `digest add` kept it, and what the brief or the shape got wrong is fixed
+
+## Q-5.5. Rank hooks by what people said
+
+- needs_user: no
+- ruling: D-017
+- after: Q-5.4
+- done_when: `madreel report --by` takes a digest's sentiment or intent, and the desk's Report screen shows it, labelled as madreel's own figure
+
+## Q-5.6. Say when YouTube's numbers have not been read for 30 days
+
+- needs_user: no
+- ruling: D-016
+- done_when: the desk and `madreel report` warn when a YouTube video's newest numbers are more than 30 days old, because YouTube expects a tool keeping them to check the consent every 30 days (III.E.4.b), and reading them again does that

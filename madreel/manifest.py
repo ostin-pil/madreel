@@ -31,6 +31,7 @@ DEFAULT_PATHS = {
     "captures": "marketing/captures",
     "cuts": "marketing/cuts",
     "journal": "marketing/journal.jsonl",
+    "reactions": "marketing/reactions",
 }
 
 RUN_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -92,6 +93,30 @@ def check(data):
             problems.append(
                 "paths.%s must be relative to the repository, got %r" % (key, value)
             )
+
+    # madreel writes a .gitignore in the reactions folder, so nothing else it
+    # writes may live there.
+    if not problems:
+        places = {k: os.path.normpath(paths.get(k) or v) for k, v in DEFAULT_PATHS.items()}
+        own = places.pop("reactions")
+        for key, value in sorted(places.items()):
+            if own == os.curdir or value == own or value.startswith(own + os.sep):
+                problems.append("paths.reactions must be a folder of its own, and paths.%s "
+                                "is inside it" % key)
+
+    sources = data.get("reactions") or {}
+    if not isinstance(sources, dict):
+        problems.append("'reactions' must be a mapping of source name to its settings")
+        sources = {}
+    for name, settings in sources.items():
+        if not RUN_NAME.match(str(name)):
+            problems.append("reactions names %r; use lower-case letters, digits, dash and "
+                            "underscore" % name)
+        if settings is not None and not isinstance(settings, dict):
+            problems.append("reactions.%s must be a mapping of settings, or empty" % name)
+        elif (settings or {}).get("accepted_for_derived_metrics") not in (None, True, False):
+            problems.append("reactions.%s.accepted_for_derived_metrics must be true or false"
+                            % name)
 
     godot = data.get("godot") or {}
     if not isinstance(godot, dict):

@@ -102,6 +102,46 @@ matter to the owner, so session 4 keeps them under
 `<cuts>/.history/<name>/v<n>/`. The desk's History screen lists everything
 madreel did, newest first, filterable, from an append-only journal.
 
+**D-016. Comments are read with an API key, and madreel never asks for a
+consent that can write.** Session 5. Reading comments through OAuth takes the
+`youtube.force-ssl` scope, which also posts and deletes, while public comments
+need only an API key. Checked in Google's published API description (revision
+20261216) and on the `commentThreads.list` page. The key travels in a header,
+so it is in no address: a call with a wrong key came back "API key not valid",
+which shows the header is read. Comments held for review stay unread.
+
+**D-017. Comments are not kept; what they say is.** Owner, 2026-12-17, ruling
+on session 5's question. Comments stay in a folder git ignores, without names,
+and one not read again for 30 days is deleted, as session 5 built it: YouTube
+lets a tool keep data read without consent no longer than that (III.E.4.d). The
+exact words are not needed. What is kept for good is a digest of each video's
+comments: the sentiment, and the references people made, actual or cultural.
+The owner left the rest of the list to the session, and it is Q-5.2 on the
+roadmap. No digest is made from YouTube comments until D-018 is ruled.
+
+**D-018. madreel applies to YouTube for derived metrics, and a person or a
+Claude Code session writes each digest.** Owner, 2026-12-17, ruling on session
+5's question.
+
+*As filed:* YouTube's developer policies say a client must not "access or use
+API Data to create new or derived data or metrics" (III.E.4.h), except an
+audited developer accepted for an analytics use case (III.L, from 1 June
+2026). That exception names sentiment read from comments as allowed, keeps it
+36 months, and still gives comment text 30 days; breaking it can cost quota or
+API access. Read at the source on 2026-12-17.
+
+The owner chose to apply, and session 5 drafted the answers
+(`research/2026-12-17_youtube-derived-metrics-application.md`) and wrote the
+privacy policy and terms the form asks for. Until YouTube accepts,
+`youtube-comments` refuses to be digested; the manifest's
+`accepted_for_derived_metrics: true` turns it on. The owner also chose who
+reads the comments: for now a Claude Code session the owner starts, from
+`madreel digest brief`, so madreel itself calls no model and holds no model
+key. The application asks YouTube whether that is allowed, and whether a digest
+of themes and references counts, and whether the report's wishlists per 1,000
+views needs the allowance. Both of madreel's own figures are labelled as
+madreel's wherever they are shown, which the allowance requires.
+
 ## OPEN
 
 **D-015. One desk for several game repositories?**

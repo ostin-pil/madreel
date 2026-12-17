@@ -69,6 +69,8 @@ jobs:
               "madreel/track/__init__.py",
               "madreel/track/youtube.py",
               "madreel/track/steam.py",
+              "madreel/react/__init__.py",
+              "madreel/react/youtube_comments.py",
               "madreel/desk/__init__.py",
               # Not Python, so only package-data ships it.
               "madreel/desk/desk.html",
@@ -83,3 +85,5 @@ jobs:
         run: |
           pip install dist/*.whl
           cd /tmp && madreel --help > /dev/null && madreel --version
+          # A source is found by its entry point, which only an installed wheel has.
+          python -c "from madreel import reactions; reactions.source('youtube-comments')"

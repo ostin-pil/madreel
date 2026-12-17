@@ -88,6 +88,17 @@ def build(data, repo):
             rows.append(_row(at, kind, "read %s numbers for %d video(s)" % (e.get("source"), len(vids)),
                              "#ledger", event=e, platform=_platforms(vids, cut_of),
                              cut=_cuts(vids, cut_of), source=e.get("source")))
+        elif kind == "reactions":
+            vids = e.get("videos") or []
+            rows.append(_row(at, kind, "read %s for %d video(s)" % (e.get("source"), len(vids)),
+                             "#trail/video/%s" % vids[0] if len(vids) == 1 else "#trail", event=e,
+                             platform=_platforms(vids, cut_of), cut=_cuts(vids, cut_of),
+                             source=e.get("source")))
+        elif kind == "digest":
+            vids = [e.get("record")]
+            rows.append(_row(at, kind, "digest of %s, from %s comment(s)" % (
+                e.get("record"), e.get("comments")), "#trail/video/%s" % e.get("record"),
+                event=e, platform=_platforms(vids, cut_of), cut=_cuts(vids, cut_of)))
         elif kind == "job":
             rows.append(_row(at, kind, "%s: %s" % (e.get("label"), e.get("state")), None, event=e))
         else:

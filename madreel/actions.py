@@ -9,7 +9,7 @@ import datetime
 import os
 import shutil
 
-from . import journal, ledger, manifest, media, metrics
+from . import journal, ledger, manifest, media, metrics, reactions, secrets
 from .track import steam as steam_track
 from .track import youtube as youtube_track
 
@@ -85,6 +85,39 @@ def youtube_refresh(data, path, repo, fetch=youtube_track.fetch):
     metrics.append(manifest.path(data, "metrics", repo), snaps)
     _numbers(data, repo, "youtube", snaps)
     return snaps
+
+
+def read_reactions(data, path, repo, only=None):
+    """Read every reaction source the manifest turns on, or the one named.
+
+    Returns one result per source (see `reactions.refresh`), each with an
+    `error` when the source itself could not run.
+    """
+    manifest.require(data, "track", path)
+    names = list(reactions.configured(data))
+    if not names:
+        raise reactions.ReactionError(
+            "%s turns on no reaction source; add a block like\n"
+            "  reactions:\n    youtube-comments:" % path)
+    if only and only not in names:
+        raise reactions.ReactionError("%s does not turn on %r (it has: %s)"
+                                      % (path, only, ", ".join(names)))
+    records = ledger.load(manifest.path(data, "ledger", repo))
+    out = []
+    for name in [only] if only else names:
+        try:
+            result = reactions.refresh(data, repo, name, records)
+            result["error"] = None
+        except (reactions.ReactionError, secrets.SecretError) as exc:
+            result = {"source": name, "videos": [], "reactions": 0, "new": 0, "notes": {},
+                      "errors": {}, "error": str(exc)}
+        # What was said stays out of the journal: it is committed, and a
+        # reaction has a last day.
+        if result["videos"]:
+            journal.append(data, repo, "reactions", source=name, videos=sorted(result["videos"]),
+                           failed=sorted(result["errors"]) or None)
+        out.append(result)
+    return out
 
 
 def _numbers(data, repo, source, snaps, **extra):
