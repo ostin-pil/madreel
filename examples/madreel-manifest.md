@@ -25,6 +25,7 @@ paths:
   metrics: marketing/metrics.jsonl
   captures: marketing/captures
   cuts: marketing/cuts
+  journal: marketing/journal.jsonl   # everything madreel did here, one line each
 
 godot:
   project: .            # the folder holding project.godot

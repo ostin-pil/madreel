@@ -14,6 +14,16 @@ secret, or any game's content, names or story. `tests/test_public.py` scans
 every tracked file for the first two, and for the words listed in
 `.git/info/public-deny`, which is never committed.
 
+**Decisions, the roadmap and the logs** (session 4). What constrains the tool
+and why is `docs/decisions.md`, the `issues_file`: a session files the
+questions it raises there as OPEN entries, and the owner rules. What comes
+next is `docs/roadmap.md`, the `plan_doc`: a session takes the top item it
+can finish and says why. Every session log's header carries, under the date
+and branch, the commit the branch was born from and the session's type
+(build, fix, research or docs), and the log ends its body with a
+**Decisions** section naming the entries it filed or recorded, or "None".
+How all of these read is `.claude/rules/writing.md`.
+
 ```yaml
 product_name: madreel
 
@@ -71,11 +81,12 @@ commit_trailers: "Claude-Session: <url>"
 subject_max: 72
 
 # project knowledge & docs
-issues_file: none
+issues_file: docs/decisions.md         # OPEN and PROPOSED entries are the follow-up queue
 research_dir: research
 reports_dir: reports
 jargon_terms: [CLI, API, OAuth, PKCE, UTM, CSV, JSONL, ASS, MJPEG, OGV, PR]
-plan_doc: none
+plan_doc: docs/roadmap.md
+writing_rule: .claude/rules/writing.md
 workflow_rule: none
 scratch_paths: [.claude/settings.local.json, .claude/worktrees/]
 ```

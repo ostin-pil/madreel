@@ -152,8 +152,32 @@ trimmed to the cut and faded at both ends). The ledger records which.
 `--focus 0.3` takes the crop from left of centre. `--fit blur` shows the whole
 picture over a blurred, filled copy of itself.
 
-Each cut gets a sidecar JSON: the window, the hook, the captions, the end card,
-the sound, the capture's hash and the game's commit.
+Each cut gets a sidecar JSON: the window, the hook, the captions with their
+times, the end card, the sound, the framing, the capture's hash, the game's
+commit, and when, from where and by which madreel it was made.
+
+**Versions.** Cutting again under a name makes the next version, and the last
+one moves with its sidecar to `<cuts>/.history/<name>/v<n>/`. Nothing is
+overwritten, so a ledger record, which names the version and the hash it
+posted, always points at a file that exists. A new version replaces the
+current files only once every shape of it has been made, so a failed or
+cancelled re-cut leaves the cut before it as it was.
+
+## Journal and history
+
+Everything madreel does in a game repository adds one line to
+`paths.journal` (`marketing/journal.jsonl` by default): a capture, a cut
+version, a post, a read of numbers, and a desk job that failed or was
+cancelled. Each line says when, which madreel, whether the command line or
+the desk did it, and the hashes that tie it to what it was made from. The
+file is append-only JSON lines, so `jq` reads it as well as the desk does.
+
+The desk's **History** screen lists it newest first, filtered by kind, cut,
+hook, platform, run, build, dates or text, with the filters kept in the
+address. Captures, cuts, posts and numbers from before the journal existed are
+found from their sidecars and records and marked "found". Each cut also has a
+**Versions** screen that compares any two versions side by side, marking every
+setting that differs, with both versions' players.
 
 ## Ledger
 
@@ -320,6 +344,8 @@ manifest's `allow` list.
   platform's own analytics.
 - **Report.** The ranking, by hook or any other grouping, with the same thin
   marks, shared links and unmatched rows as `madreel report`.
+- **History** and each cut's **Versions**, described under
+  [Journal and history](#journal-and-history).
 
 Every write goes through the same functions the command line calls, and each
 checks its own verb in `allow`: capturing needs `capture`, cutting `cut`,

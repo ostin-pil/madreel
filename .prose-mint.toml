@@ -12,6 +12,8 @@
 include = [
   "README.md",
   "research/2026-12-15_platform-apis.md",
+  "docs/decisions.md",
+  "docs/roadmap.md",
 ]
 
 [structural]

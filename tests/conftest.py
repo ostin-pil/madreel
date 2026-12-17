@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from madreel import secrets
+from madreel import journal, secrets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -91,6 +91,14 @@ def never_a_real_vault(monkeypatch):
         if name.startswith("MADREEL_SECRET_"):
             monkeypatch.delenv(name)
     monkeypatch.setattr(secrets, "_STORE", None)
+
+
+@pytest.fixture(autouse=True)
+def journal_written_by_the_cli():
+    """A desk started by one test must not sign the next test's journal lines."""
+    journal.set_actor("cli")
+    yield
+    journal.set_actor("cli")
 
 
 @pytest.fixture(autouse=True)

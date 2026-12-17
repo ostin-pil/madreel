@@ -281,9 +281,10 @@ def _remove(path):
 class Jobs(object):
     """The one job slot of a desk."""
 
-    def __init__(self):
+    def __init__(self, on_end=None):
         self.lock = threading.Lock()
         self.job = None
+        self.on_end = on_end  # called with the job once it has ended
 
     def start(self, kind, label, work, steps=1):
         """Run work(job) in a thread; its return value becomes the result."""
@@ -306,6 +307,11 @@ class Jobs(object):
                 job.finished = job.clock()
                 if state != "running":
                     job.note = ""
+            if self.on_end:
+                try:
+                    self.on_end(job)
+                except Exception:  # a record of the job must never break the job
+                    pass
 
         thread = threading.Thread(target=run, daemon=True)
         job.thread = thread

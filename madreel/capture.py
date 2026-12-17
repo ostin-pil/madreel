@@ -25,7 +25,7 @@ import math
 import os
 import subprocess
 
-from . import manifest, media
+from . import journal, manifest, media
 
 FPS = 30
 
@@ -177,7 +177,7 @@ def capture(data, repo, name, godot=None, runner=subprocess.run, now=None):
             "Godot wrote %s, not the %dx%d the run asks for; check the project's "
             "window settings" % (written, width, height))
 
-    media.write_sidecar(out, {
+    side = {
         "kind": "capture",
         "run": name,
         "scene": run["scene"],
@@ -190,5 +190,11 @@ def capture(data, repo, name, godot=None, runner=subprocess.run, now=None):
         "exported_build": bool(export),
         "captured": now.isoformat(timespec="seconds"),
         "sha256": media.sha256(out),
-    })
+        "madreel": journal.__version__,
+        "by": journal._actor["by"],
+    }
+    media.write_sidecar(out, side)
+    journal.append(data, repo, "capture", run=name, file=os.path.basename(out),
+                   sha256=side["sha256"], build=side["build"], seconds=seconds,
+                   resolution=side["resolution"], warnings=warnings or None)
     return out, warnings
