@@ -12,6 +12,7 @@
     madreel track manual <record id> --views N [--avg-percent P] [--wishlists N] ...
     madreel track reactions [--source youtube-comments]
     madreel trail <record id or cut name> [--as cut|video] [--json]
+    madreel digest brief <record id> | add <record id> <file.json> | show <record id>
     madreel report [--by hook|format|sound|platform|shape] [--json]
     madreel desk [--port 8766] [--theme theme.css] [--open]
     madreel secret set <name> | get <name> | list | rm <name> | doctor
@@ -27,14 +28,14 @@ import os
 import sys
 
 from . import __version__, actions, captions, capture, cut, desk, ledger, manifest, media
-from . import metrics, reactions, report, secrets, trail
+from . import digest, metrics, reactions, report, secrets, trail
 from .track import TrackError
 from .track import youtube as youtube_track
 
 ERRORS = (
     manifest.ManifestError, media.ToolError, capture.CaptureError, cut.CutError,
     captions.CaptionError, ledger.LedgerError, secrets.SecretError, TrackError,
-    reactions.ReactionError, trail.TrailError,
+    reactions.ReactionError, trail.TrailError, digest.DigestError,
 )
 
 
@@ -228,6 +229,32 @@ def cmd_trail(args, stream):
     return 0
 
 
+def cmd_digest_brief(args, stream):
+    data = _allowed(args, "report")
+    _say(stream, digest.brief(data, args.repo, args.id).rstrip("\n"))
+    return 0
+
+
+def cmd_digest_add(args, stream):
+    data, path = _manifest(args)
+    try:
+        raw = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8-sig").read()
+        made = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise digest.DigestError("could not read %s as JSON: %s" % (args.file, exc))
+    kept = digest.add(data, path, args.repo, args.id, made)
+    _say(stream, "kept the digest of %s, from %d comment(s), until %s" % (
+        args.id, kept["rests_on"]["comments"], (kept.get("keep_until") or "no set day")[:10]))
+    return 0
+
+
+def cmd_digest_show(args, stream):
+    data = _allowed(args, "report")
+    made = digest.latest(data, args.repo, args.id)
+    _say(stream, digest.render(made) if made else "no digest of %s is kept" % args.id)
+    return 0
+
+
 # --- report ------------------------------------------------------------------
 
 def cmd_report(args, stream):
@@ -410,6 +437,20 @@ def build_parser():
                      help="which it is, when a cut and a record share the name")
     tra.add_argument("--json", action="store_true")
     tra.set_defaults(func=cmd_trail)
+
+    dig = verbs.add_parser("digest", help="what people said about a video, kept when the comments go")
+    dig_actions = dig.add_subparsers(dest="action", metavar="action")
+    dig_actions.required = True
+    db = dig_actions.add_parser("brief", help="the rules, the shape and the comments, for a reader")
+    db.add_argument("id")
+    db.set_defaults(func=cmd_digest_brief)
+    da = dig_actions.add_parser("add", help="check a digest and keep it")
+    da.add_argument("id")
+    da.add_argument("file", help="the digest as JSON, or - for stdin")
+    da.set_defaults(func=cmd_digest_add)
+    ds = dig_actions.add_parser("show", help="the newest digest of a video")
+    ds.add_argument("id")
+    ds.set_defaults(func=cmd_digest_show)
 
     rep = verbs.add_parser("report", help="rank hooks by wishlists per view")
     rep.add_argument("--by", choices=report.GROUPS, default="hook")

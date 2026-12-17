@@ -239,7 +239,7 @@ class Desk(object):
     def report(self, by):
         rows, shared, unmatched = report.rows(self._ledger(), self._snapshots())
         return {"by": by, "groups": report.rank(rows, by=by), "shared_links": shared,
-                "unmatched": unmatched, "thin": report.THIN}
+                "unmatched": unmatched, "thin": report.THIN, "label": report.LABEL}
 
     def media_file(self, name):
         """A cut's video by file name, and only a cut's video."""

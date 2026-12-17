@@ -20,7 +20,7 @@ import os
 
 from . import __version__, manifest
 
-KINDS = ("capture", "cut", "post", "numbers", "reactions", "job")
+KINDS = ("capture", "cut", "post", "numbers", "reactions", "digest", "job")
 
 _actor = {"by": "cli"}
 

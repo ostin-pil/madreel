@@ -117,7 +117,7 @@ ol.trail{list-style:none;margin:0;padding:0;border-left:2px solid var(--desk-rul
 ol.trail>li{display:grid;grid-template-columns:11em 1fr;gap:2px 12px;padding:8px 0 8px 14px;position:relative}
 ol.trail>li::before{content:"";position:absolute;left:-6px;top:13px;width:10px;height:10px;background:var(--desk-dim)}
 ol.trail>li.kind-cut::before{background:var(--desk-accent)} ol.trail>li.kind-post::before{background:var(--desk-good)}
-ol.trail>li.kind-reactions::before{background:var(--desk-warn)}
+ol.trail>li.kind-reactions::before,ol.trail>li.kind-digest::before{background:var(--desk-warn)}
 ol.trail .body{min-width:0;overflow-wrap:anywhere}
 ul.said{list-style:none;margin:6px 0 0;padding:0}
 ul.said li{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);padding:6px 8px;margin-bottom:4px;white-space:pre-wrap}
@@ -560,6 +560,7 @@ async function renderReport(main) {
   try { data = await api("/api/report?by=" + encodeURIComponent(reportBy)); }
   catch (err) { main.append(h("p", {class: "status bad", text: err.message})); return; }
   if (!data.groups.length) { main.append(h("div", {class: "empty", text: "Nothing posted yet."})); return; }
+  const labelled = h("p", {class: "status", role: "note", text: data.label});
   const top = Math.max(...data.groups.map(g => g.wishlists_per_1k_views || 0), 0.0001);
   main.append(h("table", {}, h("thead", {}, h("tr", {}, h("th", {class: "num", text: "#"}), h("th", {text: reportBy}),
     ["videos", "views", "wishlists"].map(t => h("th", {class: "num", text: t})), h("th", {text: "wishlists per 1k views"}),
@@ -572,6 +573,7 @@ async function renderReport(main) {
         h("span", {class: "b", style: "width:" + Math.max(2, 160 * g.wishlists_per_1k_views / top) + "px"}),
         h("span", {class: "mono", text: fixed(g.wishlists_per_1k_views, 2)}))),
       h("td", {class: "num", text: fixed(g.average_view_percentage, 1)}))))));
+  main.append(labelled);
   const shared = Object.entries(data.shared_links || {});
   if (shared.length) main.append(h("div", {class: "notice"}, h("b", {text: "Shared links. "}),
     "These wishlists came through links several videos share, so they are given to no " + reportBy + ":",
@@ -1001,7 +1003,7 @@ async function renderCut(main, file) {
 
 const trailOf = (kind, id) => "#trail/" + kind + "/" + encodeURIComponent(id);
 const HISTORY_FILTERS = ["kind", "cut", "hook", "platform", "run", "build", "from", "to", "q"];
-const KIND_WORDS = {capture: "capture", cut: "cut", post: "post", numbers: "numbers", reactions: "reactions", job: "job", unreadable: "unreadable"};
+const KIND_WORDS = {capture: "capture", cut: "cut", post: "post", numbers: "numbers", reactions: "reactions", digest: "digest", job: "job", unreadable: "unreadable"};
 
 const asList = v => v === undefined || v === null ? [] : (Array.isArray(v) ? v : [v]).map(String);
 const when = at => at ? at.slice(0, 16).replace("T", " ") : "-";
@@ -1180,6 +1182,7 @@ function trailStep(t) {
       d ? h("span", {class: "delta" + (d < 0 ? " down" : ""), text: " " + (d > 0 ? "+" : "") + fmt(d)}) : null);
   })));
   if (t.note) lines.push(h("div", {class: "status", text: t.note}));
+  if (t.digest) lines.push(digestBox(t.digest));
   if (t.missing) lines.push(h("div", {class: "status", text: "Its file is not on this machine."}));
   if (t.items) lines.push(h("ul", {class: "said"}, t.items.map(i => h("li", {class: i.parent ? "reply" : null}, i.text,
     h("div", {class: "status"}, [i.at.slice(11, 16), i.own ? "you" : null, i.likes ? fmt(i.likes) + (i.likes === 1 ? " like" : " likes") : null,
@@ -1189,6 +1192,27 @@ function trailStep(t) {
     h("span", {class: "mono", text: !t.at ? "no time" : t.day_only ? t.at.slice(0, 10) : when(t.at)}),
     h("div", {class: "body"}, h("span", {class: "chip kind-" + t.kind, text: t.kind}), " ",
       t.link ? h("a", {href: t.link, text: t.title}) : t.title, lines));
+}
+
+function digestBox(d) {
+  const row = (label, value) => value ? [h("dt", {text: label}), h("dd", {text: value})] : [];
+  const themes = list => (list || []).map(t => t.theme + " (" + t.count + ")").join("; ");
+  const sentiment = Object.entries(d.sentiment || {}).map(([about, c]) =>
+    about + ": " + (c.positive || 0) + " positive, " + (c.mixed || 0) + " mixed, " + (c.negative || 0) + " negative").join("; ");
+  const refs = (d.references || []).map(r => r.name + " (" + r.kind + " " + r.what + ", " + r.tone + ", " + r.count + ")").join("; ");
+  const i = d.intent || {}, hook = d.hook || {};
+  const moments = (d.moments || []).map(m => (m.second !== null && m.second !== undefined ? m.second + " s: " : "") + m.theme + " (" + m.count + ")").join("; ");
+  return h("div", {class: "panel", style: "margin-top:6px"},
+    h("p", {class: "notice", style: "margin-top:0", text: "This is " + d.label + ". Read by " + d.made_by + " from " +
+      d.rests_on.comments + " comment(s), " + d.rests_on.from.slice(0, 10) + " to " + d.rests_on.to.slice(0, 10) + "."}),
+    d.summary ? h("p", {text: d.summary}) : null,
+    h("dl", {class: "facts"}, row("sentiment", sentiment), row("references", refs),
+      row("intent", d.intent ? "wishlisted " + (i.wishlisted || 0) + ", will buy " + (i.will_buy || 0) + ", will not " + (i.will_not || 0) +
+        (themes(i.reasons_not) ? ": " + themes(i.reasons_not) : "") : ""),
+      row("questions", themes(d.questions)), row("requests", themes(d.requests)), row("complaints", themes(d.complaints)),
+      row("misreadings", themes(d.misreadings)), row("moments", moments),
+      row("the hook", d.hook ? "repeated " + (hook.repeated || 0) + ", answered " + (hook.answered || 0) + ", argued with " + (hook.argued || 0) : ""),
+      row("languages", (d.languages || []).join(", "))));
 }
 
 async function renderTrail(main, rest) {

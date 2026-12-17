@@ -17,6 +17,12 @@ one or more for a thread with more replies than YouTube sends along (5).
 YouTube lets a tool keep what it read without consent for 30 days at most,
 unless it reads it again, hence `keep_days`. The author's name and channel are
 dropped here, before anything is written.
+
+A digest of these comments (`madreel.digest`) is a derived metric, which YouTube
+allows only to a project it has accepted for that use (Developer Policies
+III.E.4.h and III.L). The manifest says so with `accepted_for_derived_metrics:
+true`. Such a digest may be kept 36 months: 1,095 days here, which is never
+longer than 36 months.
 """
 
 import urllib.parse
@@ -69,6 +75,10 @@ def _reaction(comment, video, parent=None, replies=None):
 
 class YouTubeComments(object):
     keep_days = 30
+    digest_keep_days = 1095
+
+    def may_digest(self, settings):
+        return settings.get("accepted_for_derived_metrics") is True
 
     def __init__(self, transport=None):
         self.transport = transport

@@ -22,11 +22,12 @@ import re
 import subprocess
 import unicodedata
 
-from . import history, journal, ledger, manifest, media, metrics, reactions, versions
+from . import digest, history, journal, ledger, manifest, media, metrics, reactions, versions
 
 KINDS = ("cut", "video")
 COMMIT = re.compile(r"^[0-9a-fA-F]{7,64}$")
-RANK = {"build": 0, "capture": 1, "cut": 2, "post": 3, "numbers": 4, "reactions": 5}
+RANK = {"build": 0, "capture": 1, "cut": 2, "post": 3, "numbers": 4, "reactions": 5,
+        "digest": 6}
 # A retention curve is a chart, and a trail is a list.
 NUMBERS = tuple(f for f in metrics.FIELDS if f not in ("retention", "relative_retention"))
 WORDS = {"average_view_duration": "average duration (s)", "average_view_percentage": "average viewed %",
@@ -93,6 +94,7 @@ def build(data, repo, ident, kind=None):
     _post_steps(events, mine, made_at, steps)
     _number_steps(data, repo, records, mine, steps)
     _reaction_steps(data, repo, mine, steps)
+    _digest_steps(data, repo, mine, steps)
 
     far = max((s["_order"][0] for s in steps if s["_order"][0]), default=None)
     steps.sort(key=lambda s: (s["_order"][0] or far, s["_order"][1]) if far else s["_order"][1])
@@ -238,6 +240,17 @@ def _reaction_steps(data, repo, mine, steps):
                            video=video, source=source, items=items))
 
 
+def _digest_steps(data, repo, mine, steps):
+    """A digest stays when the comments it was made from have gone."""
+    ids = {r["id"] for r in mine}
+    for made in digest.load(data, repo):
+        if made["video"] in ids:
+            at = _local(made["at"])
+            steps.append(_step("digest", at, at, "digest of %s, from %d comment(s)" % (
+                made["video"], made["rests_on"]["comments"]), video=made["video"],
+                digest={k: v for k, v in made.items() if k not in ("video", "keep_until")}))
+
+
 # --- the terminal ----------------------------------------------------------------
 
 def plain(text):
@@ -278,6 +291,9 @@ def render(made):
             "  (its file is not on this machine)" if step.get("missing") else ""))
         under = [step.get("subject"), step.get("url"), _values(step), step.get("note")]
         lines += [" " * 20 + plain(text) for text in under if text]
+        if step.get("digest"):
+            lines += [" " * 20 + line for line in digest.render(
+                dict(step["digest"], video=step["video"])).splitlines()[1:]]
         for item in step.get("items", []):
             extra = ["you" if item.get("own") else None, "a reply" if item.get("parent") else None,
                      "%s like%s" % (item["likes"], "" if item["likes"] == 1 else "s")

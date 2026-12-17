@@ -114,6 +114,9 @@ def check(data):
                             "underscore" % name)
         if settings is not None and not isinstance(settings, dict):
             problems.append("reactions.%s must be a mapping of settings, or empty" % name)
+        elif (settings or {}).get("accepted_for_derived_metrics") not in (None, True, False):
+            problems.append("reactions.%s.accepted_for_derived_metrics must be true or false"
+                            % name)
 
     godot = data.get("godot") or {}
     if not isinstance(godot, dict):

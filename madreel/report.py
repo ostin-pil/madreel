@@ -17,6 +17,8 @@ from collections import OrderedDict
 
 from . import metrics
 
+LABEL = ("Wishlists per 1,000 views is madreel's own figure, worked out from Steam's "
+         "wishlists and the views read. No platform publishes it.")
 GROUPS = ("hook", "format", "sound", "platform", "shape")
 THIN = 1000
 
@@ -137,6 +139,8 @@ def render(ranked, by, shared, unmatched):
             "%.1f" % g["average_view_percentage"] if g["average_view_percentage"] is not None else "-",
             "  (thin: under %d views)" % THIN if g["thin"] else "",
         ))
+    lines.append("")
+    lines.append(LABEL)
     if shared:
         lines.append("")
         lines.append("Wishlists from links several videos share, not given to any %s:" % by)
