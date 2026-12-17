@@ -24,7 +24,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import captions, manifest, media
+from . import __version__, captions, journal, manifest, media, versions
 
 SHAPES = {
     "vertical": (1080, 1920),
@@ -251,6 +251,40 @@ def cut(data, repo, source, name, shapes=("vertical", "horizontal"), caption_fil
     folder = manifest.path(data, "cuts", repo)
     os.makedirs(folder, exist_ok=True)
     ffmpeg = media.find("ffmpeg")
+    version = versions.next_version(folder, name)
+    source_sha = media.sha256(source)
+    made = []
+    written = []
+    try:
+        made = _shapes(data, repo, source, name, shapes, folder, ffmpeg, version, settings,
+                       info, cues, card_text, card_image, sound, sound_name, sound_start,
+                       audio, capture_side, source_sha, start, length, loop, card, fit,
+                       focus, hook, fmt, runner, written)
+    except BaseException:
+        versions.remove_partials(written)
+        raise
+    # Every shape succeeded: the version replaces the current files only now,
+    # so a failed or cancelled cut leaves the last version as it was.
+    final = []
+    current = versions.current(folder, name)
+    for partial_path, side, warnings in made:
+        out = os.path.join(folder, "%s-%s.mp4" % (name, side["shape"]))
+        if side["shape"] in current:
+            versions.archive(*current[side["shape"]])
+        os.replace(partial_path, out)
+        media.write_sidecar(out, side)
+        final.append((out, side, warnings))
+    journal.append(data, repo, "cut", name=name, version=version, hook=hook, format=fmt,
+                   files=[{"shape": side["shape"], "file": os.path.basename(out),
+                           "sha256": side["sha256"], "seconds": side["seconds"]}
+                          for out, side, _ in final],
+                   source=final[0][1]["source"] if final else None)
+    return final
+
+
+def _shapes(data, repo, source, name, shapes, folder, ffmpeg, version, settings, info, cues,
+            card_text, card_image, sound, sound_name, sound_start, audio, capture_side,
+            source_sha, start, length, loop, card, fit, focus, hook, fmt, runner, written):
     made = []
     for shape in shapes:
         p = plan(info["duration"], shape, start=start, length=length, loop=loop,
@@ -264,7 +298,8 @@ def cut(data, repo, source, name, shapes=("vertical", "horizontal"), caption_fil
         card_event = None
         if card_text and not card_image and p["card_start"] is not None:
             card_event = (p["card_start"], p["output"], card_text)
-        out = os.path.join(folder, "%s-%s.mp4" % (name, shape))
+        out = versions.partial(folder, name, shape, version)
+        written.append(out)
         work = tempfile.mkdtemp(prefix="madreel-")
         try:
             subs = None
@@ -290,6 +325,10 @@ def cut(data, repo, source, name, shapes=("vertical", "horizontal"), caption_fil
         side = {
             "kind": "cut",
             "name": name,
+            "version": version,
+            "made": journal.now(),
+            "madreel": __version__,
+            "by": journal._actor["by"],
             "shape": shape,
             "width": p["width"],
             "height": p["height"],
@@ -305,16 +344,17 @@ def cut(data, repo, source, name, shapes=("vertical", "horizontal"), caption_fil
             "sound": sound_name or (os.path.basename(sound) if sound else
                                     ("game" if audio == "source" else None)),
             "captions": [t for _, _, t in kept],
+            "cues": [[round(a, 3), round(b, 3), t] for a, b, t in kept],
+            "sound_start": float(sound_start or 0),
             "end_card": (card_text if card_event else
                          (os.path.basename(card_image) if card_image else None)),
             "source": {
                 "file": os.path.relpath(os.path.abspath(source), repo).replace(os.sep, "/"),
-                "sha256": media.sha256(source),
+                "sha256": source_sha,
                 "run": capture_side.get("run"),
                 "build": capture_side.get("build"),
             },
             "sha256": media.sha256(out),
         }
-        media.write_sidecar(out, side)
         made.append((out, side, warnings))
     return made

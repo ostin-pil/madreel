@@ -30,6 +30,7 @@ DEFAULT_PATHS = {
     "metrics": "marketing/metrics.jsonl",
     "captures": "marketing/captures",
     "cuts": "marketing/cuts",
+    "journal": "marketing/journal.jsonl",
 }
 
 RUN_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")

@@ -37,8 +37,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .. import (actions, capture, captions, config, cut, jobs, ledger, manifest, media,
-                metrics, report)
+from .. import (actions, capture, captions, config, cut, history, jobs, journal, ledger,
+                manifest, media, metrics, report, versions)
 from .. import secrets as vault
 from ..track import TrackError
 from ..track import youtube as youtube_track
@@ -74,7 +74,8 @@ class Desk(object):
         self.fetch = fetch
         self.job = {"state": "idle"}
         self.lock = threading.Lock()
-        self.work = jobs.Jobs()
+        self.work = jobs.Jobs(on_end=self._job_ended)
+        journal.set_actor("desk")
         self.connect = {"state": "idle"}
         self.lengths = {}
 
@@ -119,11 +120,82 @@ class Desk(object):
                 })
                 item["shapes"][side.get("shape")] = {
                     "file": entry[:-5] + ".mp4", "seconds": side.get("seconds"),
+                    "version": side.get("version") or 1,
                     "loop": side.get("loop"), "width": side.get("width"),
                     "height": side.get("height"),
                 }
                 item["made"] = max(item["made"], os.path.getmtime(video))
+        for item in grouped.values():
+            item["versions"] = len(versions.versions(folder, item["name"]))
         return sorted(grouped.values(), key=lambda c: -c["made"])
+
+    def history(self):
+        return history.build(self.data, self.repo)
+
+    def versions(self, name):
+        """Every version of one cut, newest first, with what made each."""
+        if not manifest.RUN_NAME.match(name or ""):
+            raise ValueError("%r is not a cut's name" % name)
+        folder = manifest.path(self.data, "cuts", self.repo)
+        out = []
+        for v in versions.versions(folder, name):
+            shapes, first = {}, None
+            for shape, item in sorted(v["shapes"].items()):
+                side = item["side"]
+                first = first or side
+                rel = os.path.relpath(item["path"], folder).replace(os.sep, "/")
+                prefix = versions.HISTORY + "/"
+                url = ("/media/history/" + rel[len(prefix):] if rel.startswith(prefix)
+                       else "/media/" + rel)
+                shapes[shape] = {"url": url,
+                                 "seconds": side.get("seconds"), "sha256": side.get("sha256"),
+                                 "width": side.get("width"), "height": side.get("height")}
+            source = first.get("source") or {}
+            out.append({
+                "version": v["version"], "current": v["current"],
+                "made": first.get("made"), "by": first.get("by"), "madreel": first.get("madreel"),
+                "shapes": shapes,
+                "settings": {
+                    "hook": first.get("hook"), "format": first.get("format"),
+                    "sound": first.get("sound"), "sound_start": first.get("sound_start"),
+                    "window": first.get("window"), "fit": first.get("fit"),
+                    "focus": first.get("focus"), "loop": first.get("loop"),
+                    "loop_seconds": first.get("loop_seconds"), "end_card": first.get("end_card"),
+                    "cues": first.get("cues") or [[None, None, t] for t in first.get("captions") or []],
+                    "capture": source.get("file"), "run": source.get("run"),
+                    "build": source.get("build"),
+                },
+            })
+        if not out:
+            raise ValueError("there is no cut named %r" % name)
+        posted = {}
+        for record in self._ledger():
+            cut = record.get("cut") or {}
+            if cut.get("name") == name:
+                posted.setdefault(cut.get("version") or 1, []).append(
+                    {"id": record["id"], "platform": record.get("platform"),
+                     "shape": record.get("shape"), "posted": record.get("posted")})
+        for item in out:
+            item["posted"] = posted.get(item["version"], [])
+        return list(reversed(out))
+
+    def history_file(self, rest):
+        """An older version's video: <name>/v<n>/<name>-<shape>.mp4, nothing else."""
+        rest = unquote(rest)
+        match = re.match(r"^([a-z0-9][a-z0-9_-]*)/v(\d+)/([a-z0-9][a-z0-9_-]*)-(vertical|horizontal)\.mp4$", rest)
+        if not match or match.group(1) != match.group(3):
+            return None
+        path = os.path.join(manifest.path(self.data, "cuts", self.repo), versions.HISTORY,
+                            match.group(1), "v" + match.group(2),
+                            "%s-%s.mp4" % (match.group(3), match.group(4)))
+        return path if os.path.isfile(path) else None
+
+    def _job_ended(self, job):
+        """Failed and cancelled jobs go in the journal; a finished one wrote its own line."""
+        if job.state in ("failed", "cancelled"):
+            journal.append(self.data, self.repo, "job", job=job.kind, label=job.label,
+                           state=job.state, error=job.error,
+                           seconds=round((job.finished or job.started) - job.started, 1))
 
     def ledger(self):
         records = self._ledger()
@@ -637,6 +709,15 @@ def make_handler(desk):
                     return self._send(200, desk.sounds())
                 if url.path == "/api/captions":
                     return self._send(200, desk.captions(query.get("name", "")))
+                if url.path == "/api/history":
+                    return self._send(200, desk.history())
+                if url.path == "/api/versions":
+                    return self._send(200, desk.versions(query.get("name", "")))
+                if url.path.startswith("/media/history/"):
+                    path = desk.history_file(url.path[len("/media/history/"):])
+                    if path is None:
+                        return self._send(404, {"error": "no such version"})
+                    return self._media(path)
                 if url.path.startswith("/media/preview/"):
                     path = desk.preview_file(url.path[len("/media/preview/"):])
                     if path is None:

@@ -9,7 +9,7 @@ import datetime
 import os
 import shutil
 
-from . import ledger, manifest, media, metrics
+from . import journal, ledger, manifest, media, metrics
 from .track import steam as steam_track
 from .track import youtube as youtube_track
 
@@ -30,6 +30,9 @@ def post(data, path, repo, cut_file, platform, **fields):
     replace = fields.pop("replace", False)
     record = ledger.from_cut(side, platform, **fields)
     ledger.add(manifest.path(data, "ledger", repo), record, replace=replace)
+    journal.append(data, repo, "post", record=record["id"], platform=platform,
+                   shape=record["shape"], url=record.get("url"), posted=record["posted"],
+                   hook=record.get("hook"), cut=record["cut"], replaced=replace or None)
     return record, steam_link(data, record)
 
 
@@ -46,6 +49,7 @@ def manual(data, path, repo, record_id, **values):
     ledger.find(ledger.load(manifest.path(data, "ledger", repo)), record_id)
     snap = metrics.snapshot("manual", video=record_id, **values)
     metrics.append(manifest.path(data, "metrics", repo), [snap])
+    _numbers(data, repo, "manual", [snap])
     return snap
 
 
@@ -68,6 +72,8 @@ def steam_import(data, path, repo, export, period=None, keep_copy=False, now=Non
         for snap in snaps:
             snap["export"] = os.path.relpath(kept, repo).replace(os.sep, "/")
     metrics.append(manifest.path(data, "metrics", repo), snaps)
+    _numbers(data, repo, "steam", snaps,
+             export=os.path.relpath(kept, repo).replace(os.sep, "/") if kept else None)
     return snaps, kept
 
 
@@ -77,4 +83,12 @@ def youtube_refresh(data, path, repo, fetch=youtube_track.fetch):
     records = ledger.load(manifest.path(data, "ledger", repo))
     snaps = fetch(records)
     metrics.append(manifest.path(data, "metrics", repo), snaps)
+    _numbers(data, repo, "youtube", snaps)
     return snaps
+
+
+def _numbers(data, repo, source, snaps, **extra):
+    """One journal line for one read of numbers, naming the videos it covered."""
+    videos = sorted({s.get("video") or s.get("utm_content") for s in snaps} - {None})
+    journal.append(data, repo, "numbers", source=source, snapshots=len(snaps),
+                   videos=videos, **extra)

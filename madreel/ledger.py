@@ -127,6 +127,7 @@ def from_cut(side, platform, posted=None, url=None, hook=None, fmt=None, sound=N
         "build": source.get("build"),
         "cut": {
             "name": side["name"],
+            "version": side.get("version") or 1,
             "sha256": side.get("sha256"),
             "seconds": side.get("seconds"),
             "loop": side.get("loop"),
