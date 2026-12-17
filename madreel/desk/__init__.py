@@ -26,6 +26,7 @@ same browser cannot post to it.
 game's design system without madreel knowing the game.
 """
 
+import datetime
 import json
 import os
 import re
@@ -139,10 +140,18 @@ class Desk(object):
         folder = manifest.path(self.data, "cuts", self.repo)
         out = []
         for v in versions.versions(folder, name):
-            shapes, first = {}, None
-            for shape, item in sorted(v["shapes"].items()):
+            shapes, first, made = {}, None, None
+            loops = {}
+            for shape in versions.SHAPES:  # vertical first: its settings lead
+                item = v["shapes"].get(shape)
+                if item is None:
+                    continue
                 side = item["side"]
                 first = first or side
+                loops[shape] = side.get("loop")
+                made = made or side.get("made") or (
+                    datetime.datetime.fromtimestamp(os.path.getmtime(item["path"]))
+                    .astimezone().isoformat(timespec="seconds"))
                 rel = os.path.relpath(item["path"], folder).replace(os.sep, "/")
                 prefix = versions.HISTORY + "/"
                 url = ("/media/history/" + rel[len(prefix):] if rel.startswith(prefix)
@@ -153,13 +162,14 @@ class Desk(object):
             source = first.get("source") or {}
             out.append({
                 "version": v["version"], "current": v["current"],
-                "made": first.get("made"), "by": first.get("by"), "madreel": first.get("madreel"),
+                "made": made, "made_from_file": not first.get("made"),
+                "by": first.get("by"), "madreel": first.get("madreel"),
                 "shapes": shapes,
                 "settings": {
                     "hook": first.get("hook"), "format": first.get("format"),
                     "sound": first.get("sound"), "sound_start": first.get("sound_start"),
                     "window": first.get("window"), "fit": first.get("fit"),
-                    "focus": first.get("focus"), "loop": first.get("loop"),
+                    "focus": first.get("focus"), "loop": loops,
                     "loop_seconds": first.get("loop_seconds"), "end_card": first.get("end_card"),
                     "cues": first.get("cues") or [[None, None, t] for t in first.get("captions") or []],
                     "capture": source.get("file"), "run": source.get("run"),

@@ -118,7 +118,8 @@ def build(data, repo):
             side = sides[0]
             source = side.get("source") or {}
             rows.append(_row(_when(side.get("made"), _mtime(paths[0])), "cut",
-                             "cut %s v%d (%s)" % (name, v["version"], ", ".join(sorted(v["shapes"]))),
+                             "cut %s v%d (%s)" % (name, v["version"],
+                                                   ", ".join(s for s in versions.SHAPES if s in v["shapes"])),
                              "#versions/%s" % name, found=True, event=side, cut=name,
                              version=v["version"], hook=side.get("hook"), run=source.get("run"),
                              build=_commit(source.get("build"))))
