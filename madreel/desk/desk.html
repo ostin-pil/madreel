@@ -105,6 +105,15 @@ details summary{cursor:pointer;color:var(--desk-dim);font-size:13px}
 table.caps-edit td{padding:3px 4px} table.caps-edit input{width:100%}
 table.caps-edit input.t{width:8ch;font-family:var(--desk-font-mono)}
 @media (max-width:900px){.cutter{grid-template-columns:1fr}}
+button.chip{background:none;cursor:pointer;font-size:12px;padding:0 6px}
+button.chip:hover{border-color:var(--desk-accent)}
+.chip.kind-cut{border-color:var(--desk-accent)} .chip.kind-post{border-color:var(--desk-good)}
+.chip.kind-job,.chip.kind-unreadable{border-color:var(--desk-bad)}
+table.history td{font-size:13px} table.history dl{margin:4px 0}
+table.compare th[scope=row]{width:10em} table.compare td{width:45%}
+table.compare tr.diff td{background:color-mix(in srgb,var(--desk-warn) 14%,transparent)}
+table.compare tr.diff th{color:var(--desk-warn)}
+pre.cues{margin:0;font:12px/16px var(--desk-font-mono);white-space:pre-wrap}
 </style>
 <link rel="stylesheet" href="/theme.css">
 </head>
@@ -118,6 +127,7 @@ table.caps-edit input.t{width:8ch;font-family:var(--desk-font-mono)}
     <a href="#cuts" data-screen="cuts">Cuts</a>
     <a href="#ledger" data-screen="ledger">Ledger</a>
     <a href="#report" data-screen="report">Report</a>
+    <a href="#history" data-screen="history">History</a>
   </nav>
   <div class="counts" id="counts"></div>
 </header>
@@ -238,15 +248,18 @@ function renderCuts(main) {
       video.muted = true;
       players.append(h("div", {class: "player " + shape}, video,
         h("div", {class: "bar"},
-          h("span", {text: shape + ", " + fixed(v.seconds, 2) + " s" + (v.loop ? ", loops" : "")}),
+          h("span", {text: shape + " v" + (v.version || 1) + ", " + fixed(v.seconds, 2) + " s" + (v.loop ? ", loops" : "")}),
           allowed("ledger") ? h("button", {onclick: () => openPost(c, shape), text: "Record as posted"}) : null)));
     }
     const posted = c.posted.length
       ? h("div", {class: "chips"}, c.posted.map(p => h("a", {class: "chip posted", href: "#video/" + encodeURIComponent(p.id),
           text: p.platform + " " + (p.posted || "")})))
       : h("div", {class: "chips"}, h("span", {class: "chip", text: "not posted"}));
+    const versionsLink = h("p", {style: "margin:4px 0;font-size:13px"},
+      h("a", {href: "#versions/" + encodeURIComponent(c.name), text: c.versions > 1 ? c.versions + " versions, compare them" : "1 version, see what made it"}),
+      " · ", h("a", {href: "#history?cut=" + encodeURIComponent(c.name), text: "history"}));
     main.append(h("section", {class: "cut", "aria-label": c.name},
-      h("div", {}, h("h2", {text: c.name}), posted, buildFacts(c),
+      h("div", {}, h("h2", {text: c.name}), posted, versionsLink, buildFacts(c),
         c.captions.length ? h("ul", {class: "caps"}, c.captions.map(t => h("li", {text: t}))) : null),
       players));
   }
@@ -941,15 +954,171 @@ async function renderCut(main, file) {
       h("div", {class: "panel", style: "margin-top:16px"}, h("h3", {text: "The cut"}), form))));
 }
 
+// --- history -------------------------------------------------------------------
+// Everything madreel did here, newest first, from the journal and from what
+// came before it. The filters live in the address, so a view can be kept.
+
+const HISTORY_FILTERS = ["kind", "cut", "hook", "platform", "run", "build", "from", "to", "q"];
+const KIND_WORDS = {capture: "capture", cut: "cut", post: "post", numbers: "numbers", job: "job", unreadable: "unreadable"};
+
+const asList = v => v === undefined || v === null ? [] : (Array.isArray(v) ? v : [v]).map(String);
+const when = at => at ? at.slice(0, 16).replace("T", " ") : "-";
+
+async function renderHistory(main, query) {
+  const rows = await api("/api/history");
+  const params = new URLSearchParams(query || "");
+  const f = {};
+  for (const k of HISTORY_FILTERS) f[k] = params.get(k) || "";
+
+  const values = key => [...new Set(rows.flatMap(r => key === "kind" ? [r.kind] : asList(r.facets[key])))].sort();
+  const keep = () => {
+    const p = new URLSearchParams();
+    for (const k of HISTORY_FILTERS) if (f[k]) p.set(k, f[k]);
+    history.replaceState(null, "", "#history" + (p.toString() ? "?" + p : ""));
+    draw();
+  };
+  const pick = (key, label) => h("label", {}, label, h("select", {"aria-label": label, onchange: ev => { f[key] = ev.target.value; keep(); }},
+    h("option", {value: "", text: "all"}), values(key).map(v => h("option", {value: v, text: key === "kind" ? (KIND_WORDS[v] || v) : v, selected: f[key] === v}))));
+  const date = (key, label) => h("label", {}, label, h("input", {type: "date", value: f[key], onchange: ev => { f[key] = ev.target.value; keep(); }}));
+  const search = h("input", {type: "search", value: f.q, "aria-label": "search the history", oninput: ev => { f.q = ev.target.value; keep(); }});
+  const clear = h("button", {text: "Clear filters", onclick: () => { for (const k of HISTORY_FILTERS) f[k] = ""; location.hash = "#history"; }});
+  const count = h("span", {class: "status", role: "status"});
+  main.append(h("div", {class: "filters toolbar"}, pick("kind", "kind"), pick("cut", "cut"), pick("hook", "hook"),
+    pick("platform", "platform"), pick("run", "run"), pick("build", "build"), date("from", "from"), date("to", "to"),
+    h("label", {}, "search", search), clear, count));
+
+  const body = h("tbody");
+  main.append(h("table", {class: "history"}, h("thead", {}, h("tr", {},
+    ["when", "what", "", "by", ""].map(t => h("th", {text: t})))), body));
+  main.append(h("p", {class: "status", text: "\"found\" marks something made before madreel kept a journal here, read from its own file or record."}));
+
+  function matches(r) {
+    if (f.kind && r.kind !== f.kind) return false;
+    for (const k of ["cut", "hook", "platform", "run", "build"]) if (f[k] && !asList(r.facets[k]).includes(f[k])) return false;
+    const day = (r.at || "").slice(0, 10);
+    if (f.from && day < f.from) return false;
+    if (f.to && day > f.to) return false;
+    if (f.q && !JSON.stringify([r.title, r.facets, r.event]).toLowerCase().includes(f.q.toLowerCase())) return false;
+    return true;
+  }
+
+  function facetChips(r) {
+    const chips = [];
+    for (const k of ["cut", "version", "hook", "platform", "run", "build", "source"]) {
+      for (const v of asList(r.facets[k])) {
+        const text = k === "version" ? "v" + v : (k === "build" ? "build " + v.slice(0, 8) : v);
+        const filterable = HISTORY_FILTERS.includes(k);
+        chips.push(filterable
+          ? h("button", {class: "chip", type: "button", title: "show only " + k + " " + v, text,
+              onclick: () => { f[k] = v; keep(); }})
+          : h("span", {class: "chip", text}));
+      }
+    }
+    return h("div", {class: "chips"}, chips);
+  }
+
+  function details(r) {
+    const e = r.event || {};
+    const keys = Object.keys(e).filter(k => !["kind"].includes(k)).sort();
+    return h("dl", {class: "facts"}, keys.flatMap(k => [h("dt", {text: k}),
+      h("dd", {class: typeof e[k] === "object" ? "mono" : null, text: typeof e[k] === "object" ? JSON.stringify(e[k]) : String(e[k])})]));
+  }
+
+  function draw() {
+    const shown = rows.filter(matches);
+    count.textContent = shown.length + " of " + rows.length;
+    body.replaceChildren(...shown.flatMap(r => {
+      const more = h("tr", {hidden: true}, h("td", {colspan: 5}, details(r)));
+      const toggle = h("button", {type: "button", text: "details", "aria-expanded": "false", onclick: () => {
+        more.hidden = !more.hidden; toggle.setAttribute("aria-expanded", String(!more.hidden));
+      }});
+      return [h("tr", {},
+        h("td", {class: "mono", text: when(r.at)}),
+        h("td", {}, h("span", {class: "chip kind-" + r.kind, text: KIND_WORDS[r.kind] || r.kind}), " ",
+          r.link ? h("a", {href: r.link, text: r.title}) : h("span", {text: r.title})),
+        h("td", {}, facetChips(r)),
+        h("td", {class: "status", text: r.found ? "found" : (r.by || "")}),
+        h("td", {}, toggle)), more];
+    }));
+    if (!shown.length) body.append(h("tr", {}, h("td", {colspan: 5, class: "status", text: rows.length ? "Nothing matches these filters." : "Nothing yet. A capture, a cut, a post or a read of numbers starts the history."})));
+  }
+  draw();
+}
+
+// --- versions of one cut -------------------------------------------------------
+
+const SETTINGS = [
+  ["made", v => when(v.made) + (v.made_from_file ? " (the file's time)" : "")], ["by", v => v.by || "-"], ["madreel", v => v.madreel || "-"],
+  ["hook", v => v.settings.hook], ["format", v => v.settings.format], ["sound", v => v.settings.sound],
+  ["sound from", v => v.settings.sound_start], ["window", v => v.settings.window ? secs(v.settings.window.start) + " + " + secs(v.settings.window.seconds) : "-"],
+  ["fit", v => v.settings.fit], ["focus", v => v.settings.focus], ["loops", v => Object.entries(v.settings.loop || {}).map(([s, l]) => s + (l ? " loops" : " does not")).join(", ")],
+  ["end card", v => v.settings.end_card], ["capture", v => v.settings.capture], ["run", v => v.settings.run],
+  ["build", v => v.settings.build && v.settings.build.commit ? short(v.settings.build.commit) + (v.settings.build.dirty ? " (dirty)" : "") : "-"],
+  ["shapes", v => ["vertical", "horizontal"].filter(s => v.shapes[s]).join(", ")],
+  ["posted", v => v.posted.map(p => p.platform + " " + p.posted).join(", ") || "not posted"],
+];
+const cueText = v => (v.settings.cues || []).map(c => (c[0] === null ? "" : fixed(c[0], 1) + "-" + fixed(c[1], 1) + " ") + c[2]).join("\n");
+
+async function renderVersions(main, name, query) {
+  const list = await api("/api/versions?name=" + encodeURIComponent(name));
+  const params = new URLSearchParams(query || "");
+  const byNumber = Object.fromEntries(list.map(v => [String(v.version), v]));
+  let a = byNumber[params.get("a")] || list[0];
+  let b = byNumber[params.get("b")] || list[1] || list[0];
+
+  main.append(h("div", {class: "toolbar"},
+    h("h2", {class: "brand", style: "font-size:18px", text: name + ": " + list.length + " version" + (list.length === 1 ? "" : "s")}),
+    h("a", {href: "#history?cut=" + encodeURIComponent(name), text: "its history"}),
+    h("a", {href: "#cuts", text: "back to Cuts"})));
+
+  const pickA = h("select", {"aria-label": "first version"}, list.map(v => h("option", {value: v.version, text: "v" + v.version + (v.current ? " (current)" : ""), selected: v === a})));
+  const pickB = h("select", {"aria-label": "second version"}, list.map(v => h("option", {value: v.version, text: "v" + v.version + (v.current ? " (current)" : ""), selected: v === b})));
+  const compare = h("div");
+  const go = () => {
+    a = byNumber[pickA.value]; b = byNumber[pickB.value];
+    history.replaceState(null, "", "#versions/" + encodeURIComponent(name) + "?a=" + a.version + "&b=" + b.version);
+    drawCompare();
+  };
+  pickA.onchange = pickB.onchange = go;
+  main.append(h("div", {class: "toolbar"}, "Compare ", pickA, " with ", pickB,
+    h("span", {class: "status", text: "Rows that differ are marked."})), compare);
+
+  function player(v, shape) {
+    const s = v.shapes[shape];
+    if (!s) return h("div", {class: "empty", text: "no " + shape + " in v" + v.version});
+    const video = h("video", {src: s.url + "#t=0.1", controls: true, muted: true, loop: true, preload: "metadata", "aria-label": name + " v" + v.version + " " + shape});
+    video.muted = true;
+    return h("div", {class: "player " + shape}, video, h("div", {class: "bar", text: "v" + v.version + ", " + fixed(s.seconds, 2) + " s"}));
+  }
+
+  function drawCompare() {
+    const rows = SETTINGS.map(([label, get]) => {
+      const x = String(get(a) ?? "-"), y = String(get(b) ?? "-");
+      return h("tr", {class: x === y ? null : "diff"}, h("th", {scope: "row", text: label}), h("td", {text: x}), h("td", {text: y}));
+    });
+    const capsA = cueText(a), capsB = cueText(b);
+    rows.push(h("tr", {class: capsA === capsB ? null : "diff"}, h("th", {scope: "row", text: "captions"}),
+      h("td", {}, h("pre", {class: "cues", text: capsA || "none"})), h("td", {}, h("pre", {class: "cues", text: capsB || "none"}))));
+    compare.replaceChildren(
+      h("table", {class: "compare"}, h("thead", {}, h("tr", {}, h("th"), h("th", {text: "v" + a.version}), h("th", {text: "v" + b.version}))),
+        h("tbody", {}, rows)),
+      h("div", {class: "players", style: "margin-top:12px"},
+        ["vertical", "horizontal"].flatMap(shape => (a.shapes[shape] || b.shapes[shape]) ? [player(a, shape), player(b, shape)] : [])));
+  }
+  drawCompare();
+}
+
 // --- routing -------------------------------------------------------------------
 
 async function route() {
   const dlg = $("#post-dialog");
   if (dlg.open) { dlg.onclose = null; dlg.close(); }  // a dialog never follows you to another screen
-  const hash = decodeURIComponent(location.hash.slice(1)) || "cuts";
+  const [path, query] = location.hash.slice(1).split("?");
+  const hash = decodeURIComponent(path) || "cuts";
   const screen = hash.split("/")[0];
+  const lit = {video: "ledger", versions: "cuts"}[screen] || screen;
   for (const a of document.querySelectorAll("nav a"))
-    a.toggleAttribute("aria-current", a.dataset.screen === (screen === "video" ? "ledger" : screen)) && a.setAttribute("aria-current", "page");
+    a.toggleAttribute("aria-current", a.dataset.screen === lit) && a.setAttribute("aria-current", "page");
   const main = $("#main");
   const fresh = h("div");
   if (screen === "setup") await renderSetup(fresh);
@@ -957,6 +1126,8 @@ async function route() {
   else if (screen === "cut") await renderCut(fresh, hash.slice(4));
   else if (screen === "ledger") renderLedger(fresh);
   else if (screen === "report") await renderReport(fresh);
+  else if (screen === "history") await renderHistory(fresh, query);
+  else if (screen === "versions") await renderVersions(fresh, hash.slice(9), query);
   else if (screen === "video") await renderVideo(fresh, hash.slice(6));
   else renderCuts(fresh);
   main.replaceChildren(...fresh.childNodes);
