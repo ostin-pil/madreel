@@ -10,6 +10,8 @@
     madreel track youtube [--auth]
     madreel track steam <export.csv> [--from DATE] [--to DATE]
     madreel track manual <record id> --views N [--avg-percent P] [--wishlists N] ...
+    madreel track reactions [--source youtube-comments]
+    madreel trail <record id or cut name> [--as cut|video] [--json]
     madreel report [--by hook|format|sound|platform|shape] [--json]
     madreel desk [--port 8766] [--theme theme.css] [--open]
     madreel secret set <name> | get <name> | list | rm <name> | doctor
@@ -25,13 +27,14 @@ import os
 import sys
 
 from . import __version__, actions, captions, capture, cut, desk, ledger, manifest, media
-from . import metrics, report, secrets
+from . import metrics, reactions, report, secrets, trail
 from .track import TrackError
 from .track import youtube as youtube_track
 
 ERRORS = (
     manifest.ManifestError, media.ToolError, capture.CaptureError, cut.CutError,
     captions.CaptionError, ledger.LedgerError, secrets.SecretError, TrackError,
+    reactions.ReactionError, trail.TrailError,
 )
 
 
@@ -199,6 +202,29 @@ def cmd_track_manual(args, stream):
     )
     _say(stream, "appended a manual snapshot for %s to %s" % (
         args.id, _rel(args, manifest.path(data, "metrics", args.repo))))
+    return 0
+
+
+def cmd_track_reactions(args, stream):
+    data, path = _manifest(args)
+    failed = False
+    for result in actions.read_reactions(data, path, args.repo, only=args.source):
+        _say(stream, "%s: %d reaction(s) on %d video(s), %d new" % (
+            result["source"], result["reactions"], len(result["videos"]), result["new"]))
+        for vid, note in sorted(result["notes"].items()):
+            _say(stream, "  %s: %s" % (vid, note))
+        for vid, error in sorted(result["errors"].items()):
+            _say(stream, "  %s could not be read: %s" % (vid, error))
+        if result["error"]:
+            _say(stream, "  it did not run: %s" % result["error"])
+        failed = failed or bool(result["errors"] or result["error"])
+    return 1 if failed else 0
+
+
+def cmd_trail(args, stream):
+    data = _allowed(args, "report")
+    made = trail.build(data, args.repo, args.id, kind=args.kind)
+    _say(stream, json.dumps(made, indent=2, sort_keys=True) if args.json else trail.render(made))
     return 0
 
 
@@ -374,6 +400,17 @@ def build_parser():
     man.add_argument("--note")
     man.set_defaults(func=cmd_track_manual)
 
+    rea = sources.add_parser("reactions", help="what people said, from the manifest's sources")
+    rea.add_argument("--source", help="read only this one")
+    rea.set_defaults(func=cmd_track_reactions)
+
+    tra = verbs.add_parser("trail", help="one cut or video from its build to its reactions")
+    tra.add_argument("id", help="a ledger record's id, or a cut's name")
+    tra.add_argument("--as", dest="kind", choices=trail.KINDS,
+                     help="which it is, when a cut and a record share the name")
+    tra.add_argument("--json", action="store_true")
+    tra.set_defaults(func=cmd_trail)
+
     rep = verbs.add_parser("report", help="rank hooks by wishlists per view")
     rep.add_argument("--by", choices=report.GROUPS, default="hook")
     rep.add_argument("--json", action="store_true")
@@ -403,7 +440,12 @@ def build_parser():
 
 
 def main(argv=None, stream=None):
-    stream = stream or sys.stdout
+    if stream is None:
+        stream = sys.stdout
+        # A comment can hold any character, and a Windows console or pipe may
+        # not; print a stand-in rather than stop.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     args.repo = os.path.abspath(args.repo)
     try:

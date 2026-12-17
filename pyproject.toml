@@ -28,6 +28,11 @@ Homepage = "https://github.com/ostin-pil/madreel"
 [project.scripts]
 madreel = "madreel.cli:main"
 
+# Reaction sources are plugins (D-013). madreel registers its own the way
+# another package registers one.
+[project.entry-points."madreel.reactions"]
+youtube-comments = "madreel.react.youtube_comments:source"
+
 # Found rather than listed, so a new subpackage cannot be left out of the wheel.
 # klin shipped a wheel without its subpackages for several releases because a
 # hand-written list went stale; discovery cannot.

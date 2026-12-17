@@ -113,6 +113,17 @@ table.history td{font-size:13px} table.history dl{margin:4px 0}
 table.compare th[scope=row]{width:10em} table.compare td{width:45%}
 table.compare tr.diff td{background:color-mix(in srgb,var(--desk-warn) 14%,transparent)}
 table.compare tr.diff th{color:var(--desk-warn)}
+ol.trail{list-style:none;margin:0;padding:0;border-left:2px solid var(--desk-rule)}
+ol.trail>li{display:grid;grid-template-columns:11em 1fr;gap:2px 12px;padding:8px 0 8px 14px;position:relative}
+ol.trail>li::before{content:"";position:absolute;left:-6px;top:13px;width:10px;height:10px;background:var(--desk-dim)}
+ol.trail>li.kind-cut::before{background:var(--desk-accent)} ol.trail>li.kind-post::before{background:var(--desk-good)}
+ol.trail>li.kind-reactions::before{background:var(--desk-warn)}
+ol.trail .body{min-width:0;overflow-wrap:anywhere}
+ul.said{list-style:none;margin:6px 0 0;padding:0}
+ul.said li{background:var(--desk-sheet);border:var(--desk-rule-width) solid var(--desk-rule);padding:6px 8px;margin-bottom:4px;white-space:pre-wrap}
+ul.said li.reply{margin-left:24px}
+.delta{color:var(--desk-good)} .delta.down{color:var(--desk-bad)}
+@media (max-width:700px){ol.trail>li{grid-template-columns:1fr}}
 pre.cues{margin:0;font:12px/16px var(--desk-font-mono);white-space:pre-wrap}
 </style>
 <link rel="stylesheet" href="/theme.css">
@@ -128,6 +139,7 @@ pre.cues{margin:0;font:12px/16px var(--desk-font-mono);white-space:pre-wrap}
     <a href="#ledger" data-screen="ledger">Ledger</a>
     <a href="#report" data-screen="report">Report</a>
     <a href="#history" data-screen="history">History</a>
+    <a href="#trail" data-screen="trail">Trail</a>
   </nav>
   <div class="counts" id="counts"></div>
 </header>
@@ -257,7 +269,8 @@ function renderCuts(main) {
       : h("div", {class: "chips"}, h("span", {class: "chip", text: "not posted"}));
     const versionsLink = h("p", {style: "margin:4px 0;font-size:13px"},
       h("a", {href: "#versions/" + encodeURIComponent(c.name), text: c.versions > 1 ? c.versions + " versions, compare them" : "1 version, see what made it"}),
-      " · ", h("a", {href: "#history?cut=" + encodeURIComponent(c.name), text: "history"}));
+      " · ", h("a", {href: "#history?cut=" + encodeURIComponent(c.name), text: "history"}),
+      " · ", h("a", {href: trailOf("cut", c.name), text: "trail"}));
     main.append(h("section", {class: "cut", "aria-label": c.name},
       h("div", {}, h("h2", {text: c.name}), posted, versionsLink, buildFacts(c),
         c.captions.length ? h("ul", {class: "caps"}, c.captions.map(t => h("li", {text: t}))) : null),
@@ -333,7 +346,13 @@ function renderLedger(main) {
   if (allowed("track")) {
     const ytStatus = h("span", {class: "status", role: "status"});
     const yt = h("button", {text: "Refresh YouTube", onclick: () => refreshYouTube(yt, ytStatus)});
-    tools.append(yt, ytStatus, steamDrop());
+    tools.append(yt, ytStatus);
+    if (BOOT.reactions.length) {
+      const said = h("span", {class: "status", role: "status"});
+      const read = h("button", {text: "Read reactions", onclick: () => readReactions(read, said)});
+      tools.append(read, said);
+    }
+    tools.append(steamDrop());
   } else {
     tools.append(h("span", {class: "status", text: "The manifest does not allow track, so numbers are read only."}));
   }
@@ -382,6 +401,25 @@ async function refreshYouTube(button, status) {
     if (job.state === "failed") throw new Error(job.error);
     flash = {kind: "good", text: "Read " + job.snapshots + " video(s) from YouTube."};
     await load(); route();
+  } catch (err) { setStatus(status, err.message, "bad"); }
+  finally { button.disabled = false; }
+}
+
+async function readReactions(button, status) {
+  button.disabled = true; setStatus(status, "Reading what people said...");
+  try {
+    let job = await api("/api/reactions", {method: "POST"});
+    while (job.state === "running") { await new Promise(r => setTimeout(r, 1000)); job = await api("/api/reactions"); }
+    if (job.state === "failed") throw new Error(job.error);
+    let bad = false;
+    const text = job.sources.map(x => {
+      const failed = Object.entries(x.errors).map(([id, e]) => id + " could not be read: " + e);
+      const notes = Object.entries(x.notes).map(([id, n]) => id + ": " + n);
+      if (x.error || failed.length) bad = true;
+      return x.source + ": " + (x.error || [x.reactions + " on " + x.videos.length + " video(s), " + x.new + " new"].concat(failed, notes).join("; "));
+    }).join(". ");
+    flash = {kind: bad ? "bad" : "good", text: text};
+    await route();
   } catch (err) { setStatus(status, err.message, "bad"); }
   finally { button.disabled = false; }
 }
@@ -439,7 +477,8 @@ async function renderVideo(main, id) {
   try { data = await api("/api/video?id=" + encodeURIComponent(id)); }
   catch (err) { main.append(h("p", {class: "status bad", text: err.message})); return; }
   const r = data.record, snaps = data.snapshots;
-  main.append(h("p", {}, h("a", {href: "#ledger", text: "Ledger"}), " / " + r.id));
+  main.append(h("p", {}, h("a", {href: "#ledger", text: "Ledger"}), " / " + r.id + " · ",
+    h("a", {href: trailOf("video", r.id), text: "its trail"})));
   const note = takeFlash();
   if (note) main.append(h("p", {class: "status " + note.kind, role: "status", text: note.text}));
   const facts = h("dl", {class: "facts"},
@@ -724,8 +763,10 @@ async function renderSetup(main) {
         h("dt", {text: "Godot project"}), h("dd", {class: setup.project_found || setup.export ? "" : "missing",
           text: setup.export ? "exported build " + setup.export : (setup.project === "." ? "the repository's root" : setup.project) + (setup.project_found ? "" : " (no project.godot here; set godot.project)")}),
         h("dt", {text: "runs"}), h("dd", {text: String(setup.runs)}),
+        h("dt", {text: "reactions"}), h("dd", {}, h("div", {class: "chips"}, setup.reactions.map(r =>
+          h("span", {class: "chip" + (r.on && r.installed ? " posted" : ""), text: r.name + (!r.installed ? " (not installed)" : r.on ? "" : " (off)")})))),
         h("dt", {text: "this machine's settings"}), h("dd", {class: "mono", text: setup.config})),
-      h("p", {class: "status", text: "The allow list is the manifest's; change it there."})),
+      h("p", {class: "status", text: "The allow list and the reaction sources are the manifest's; change them there."})),
     h("div", {class: "panel", style: "margin-top:16px"}, h("h3", {text: "Credentials"}),
       h("p", {class: "status", text: "Kept by the operating system's credential store (" + setup.vault.backend + "), never in the repository. A value is sent once and never shown again. madreel secret set still works from a terminal."}),
       h("table", {}, creds), connect));
@@ -958,8 +999,9 @@ async function renderCut(main, file) {
 // Everything madreel did here, newest first, from the journal and from what
 // came before it. The filters live in the address, so a view can be kept.
 
+const trailOf = (kind, id) => "#trail/" + kind + "/" + encodeURIComponent(id);
 const HISTORY_FILTERS = ["kind", "cut", "hook", "platform", "run", "build", "from", "to", "q"];
-const KIND_WORDS = {capture: "capture", cut: "cut", post: "post", numbers: "numbers", job: "job", unreadable: "unreadable"};
+const KIND_WORDS = {capture: "capture", cut: "cut", post: "post", numbers: "numbers", reactions: "reactions", job: "job", unreadable: "unreadable"};
 
 const asList = v => v === undefined || v === null ? [] : (Array.isArray(v) ? v : [v]).map(String);
 const when = at => at ? at.slice(0, 16).replace("T", " ") : "-";
@@ -1069,6 +1111,7 @@ async function renderVersions(main, name, query) {
   main.append(h("div", {class: "toolbar"},
     h("h2", {class: "brand", style: "font-size:18px", text: name + ": " + list.length + " version" + (list.length === 1 ? "" : "s")}),
     h("a", {href: "#history?cut=" + encodeURIComponent(name), text: "its history"}),
+    h("a", {href: trailOf("cut", name), text: "its trail"}),
     h("a", {href: "#cuts", text: "back to Cuts"})));
 
   const pickA = h("select", {"aria-label": "first version"}, list.map(v => h("option", {value: v.version, text: "v" + v.version + (v.current ? " (current)" : ""), selected: v === a})));
@@ -1108,6 +1151,69 @@ async function renderVersions(main, name, query) {
   drawCompare();
 }
 
+// --- the trail of one cut or video ---------------------------------------------
+// From the game's commit to what people said, oldest first.
+
+const NUMBER_WORDS = {average_view_duration: "average duration (s)", average_view_percentage: "average viewed %", engaged_views: "engaged views"};
+
+function trailPicker(kind, id) {
+  const option = (k, name) => h("option", {value: k + "/" + name, text: name, selected: k === kind && name === id});
+  const names = [...new Set(state.cuts.map(c => c.name).concat(state.ledger.map(r => (r.cut || {}).name).filter(Boolean)))].sort();
+  const select = h("select", {"aria-label": "cut or video", onchange: ev => {
+    const [k, ...rest] = ev.target.value.split("/");
+    location.hash = k ? trailOf(k, rest.join("/")) : "#trail";
+  }}, h("option", {value: "", text: "pick a cut or a video"}),
+    h("optgroup", {label: "cuts, with every version"}, names.map(n => option("cut", n))),
+    h("optgroup", {label: "posted videos"}, state.ledger.map(r => option("video", r.id))));
+  return h("div", {class: "toolbar"}, h("label", {}, "The trail of ", select));
+}
+
+function trailStep(t) {
+  const lines = [];
+  const facts = [t.hook ? "hook " + t.hook : null, t.run ? "run " + t.run : null, t.by ? "by the " + (t.by === "desk" ? "desk" : "command line") : null].filter(Boolean);
+  if (t.subject) lines.push(h("div", {class: "status", text: t.subject}));
+  if (facts.length) lines.push(h("div", {class: "status", text: facts.join(", ")}));
+  if (t.url) lines.push(h("div", {}, h("a", {href: t.url, target: "_blank", rel: "noopener noreferrer", text: t.url})));
+  if (t.values) lines.push(h("div", {class: "chips"}, Object.entries(t.values).map(([k, v]) => {
+    const d = (t.change || {})[k];
+    return h("span", {class: "chip"}, (NUMBER_WORDS[k] || k) + " " + fmt(v),
+      d ? h("span", {class: "delta" + (d < 0 ? " down" : ""), text: " " + (d > 0 ? "+" : "") + fmt(d)}) : null);
+  })));
+  if (t.note) lines.push(h("div", {class: "status", text: t.note}));
+  if (t.missing) lines.push(h("div", {class: "status", text: "Its file is not on this machine."}));
+  if (t.items) lines.push(h("ul", {class: "said"}, t.items.map(i => h("li", {class: i.parent ? "reply" : null}, i.text,
+    h("div", {class: "status"}, [i.at.slice(11, 16), i.own ? "you" : null, i.likes ? fmt(i.likes) + (i.likes === 1 ? " like" : " likes") : null,
+      i.replies ? fmt(i.replies) + (i.replies === 1 ? " reply" : " replies") : null].filter(Boolean).join(", ") + " ",
+      i.url && /^https?:/.test(i.url) ? h("a", {href: i.url, target: "_blank", rel: "noopener noreferrer", text: "open"}) : null)))));
+  return h("li", {class: "kind-" + t.kind},
+    h("span", {class: "mono", text: !t.at ? "no time" : t.day_only ? t.at.slice(0, 10) : when(t.at)}),
+    h("div", {class: "body"}, h("span", {class: "chip kind-" + t.kind, text: t.kind}), " ",
+      t.link ? h("a", {href: t.link, text: t.title}) : t.title, lines));
+}
+
+async function renderTrail(main, rest) {
+  const kind = rest.split("/")[0], id = rest.slice(kind.length + 1);
+  main.append(trailPicker(kind, id));
+  if (!id) {
+    main.append(h("p", {class: "status", text: "One cut or one video on one line, oldest first: the build, the capture, the versions, the posts, the numbers as they moved, and what people said."}));
+    return;
+  }
+  let data;
+  try { data = await api("/api/trail?" + new URLSearchParams({id, as: kind})); }
+  catch (err) { main.append(h("p", {class: "status bad", text: err.message})); return; }
+  main.append(h("h2", {class: "brand", text: data.id}), data.hook ? h("p", {class: "status", text: "hook " + data.hook}) : "");
+  const charts = data.videos.map(v => {
+    const points = data.steps.filter(t => t.kind === "numbers" && t.video === v.id && t.values && t.values.views !== undefined)
+      .map(t => [Date.parse(t.at), t.values.views]);
+    return points.length < 2 ? null : h("div", {class: "panel", style: "max-width:560px"}, h("h3", {text: "Views of " + v.id}), lineChart(points, {
+      label: "views of " + v.id, empty: "", yFormat: n => fmt(Math.round(n)), xFormat: x => new Date(x).toISOString().slice(0, 10)}));
+  }).filter(Boolean);
+  if (charts.length) main.append(h("div", {class: "grid2", style: "margin:12px 0"}, charts));
+  main.append(h("ol", {class: "trail"}, data.steps.map(trailStep)));
+  if (!data.videos.length) main.append(h("p", {class: "status", text: "Not posted yet."}));
+  else if (!BOOT.reactions.length) main.append(h("p", {class: "status", text: "The manifest turns on no reaction source, so what people said is not read."}));
+}
+
 // --- routing -------------------------------------------------------------------
 
 async function route() {
@@ -1127,6 +1233,7 @@ async function route() {
   else if (screen === "ledger") renderLedger(fresh);
   else if (screen === "report") await renderReport(fresh);
   else if (screen === "history") await renderHistory(fresh, query);
+  else if (screen === "trail") await renderTrail(fresh, hash.slice(6));
   else if (screen === "versions") await renderVersions(fresh, hash.slice(9), query);
   else if (screen === "video") await renderVideo(fresh, hash.slice(6));
   else renderCuts(fresh);

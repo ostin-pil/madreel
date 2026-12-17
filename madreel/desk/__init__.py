@@ -7,7 +7,8 @@ It serves one page, `desk.html`, and a small JSON API. Its screens: Setup
 and the captures they made), Cut (a capture scrubbed in a player, in and out
 points, captions in a table, a framing preview), the cuts waiting to be
 posted, the ledger with each video's newest numbers, one video's history and
-retention, and the report.
+retention, the report, the history, and the trail of one cut or video from its
+build to what people said about it.
 
 Reading is free once the manifest allows `report`. Every write checks its own
 verb in the manifest's `allow` list and goes through the functions the command
@@ -39,7 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .. import (actions, capture, captions, config, cut, history, jobs, journal, ledger,
-                manifest, media, metrics, report, versions)
+                manifest, media, metrics, reactions, report, trail, versions)
 from .. import secrets as vault
 from ..track import TrackError
 from ..track import youtube as youtube_track
@@ -55,11 +56,12 @@ SOUND_SKIP = {".git", ".godot", ".import", "node_modules", ".venv", "__pycache__
 MAX_SOUNDS = 400
 # The credentials typed on the Setup screen. The refresh token is never typed:
 # Connect writes it.
-TYPED_SECRETS = ("youtube-client-id", "youtube-client-secret")
+CLIENT_SECRETS = ("youtube-client-id", "youtube-client-secret")  # what Connect needs
+TYPED_SECRETS = CLIENT_SECRETS + ("youtube-api-key",)
 
 ERRORS = (manifest.ManifestError, ledger.LedgerError, TrackError, captions.CaptionError,
           media.ToolError, capture.CaptureError, cut.CutError, jobs.Busy,
-          vault.SecretError, ValueError)
+          vault.SecretError, reactions.ReactionError, trail.TrailError, ValueError)
 
 
 class Desk(object):
@@ -74,6 +76,7 @@ class Desk(object):
         self.token = secrets.token_urlsafe(24)
         self.fetch = fetch
         self.job = {"state": "idle"}
+        self.reading = {"state": "idle"}
         self.lock = threading.Lock()
         self.work = jobs.Jobs(on_end=self._job_ended)
         journal.set_actor("desk")
@@ -132,6 +135,9 @@ class Desk(object):
 
     def history(self):
         return history.build(self.data, self.repo)
+
+    def trail(self, ident, kind=None):
+        return trail.build(self.data, self.repo, ident, kind=kind or None)
 
     def versions(self, name):
         """Every version of one cut, newest first, with what made each."""
@@ -276,8 +282,16 @@ class Desk(object):
             "secrets": [dict(vault.status(n), about=vault.KNOWN.get(n, ""),
                              typed=n in TYPED_SECRETS) for n in sorted(vault.KNOWN)],
             "vault": backend,
+            "reactions": self._sources(),
             "connect": dict(self.connect),
         }
+
+    def _sources(self):
+        """Every reaction source installed here or turned on in the manifest."""
+        on = reactions.configured(self.data)
+        here = reactions.installed()
+        return [{"name": n, "on": n in on, "installed": n in here}
+                for n in sorted(set(on) | set(here))]
 
     def _length(self, path, side):
         if side.get("seconds"):
@@ -397,6 +411,7 @@ class Desk(object):
             "shapes": {k: list(v) for k, v in ledger.PLATFORMS.items()},
             "groups": list(report.GROUPS),
             "steam": bool((self.data.get("steam") or {}).get("app_id")),
+            "reactions": list(reactions.configured(self.data)),
             "theme": bool(self.theme),
         }
         return html.replace("/*BOOT*/{}", json.dumps(boot).replace("</", "<\\/"))
@@ -469,6 +484,26 @@ class Desk(object):
         threading.Thread(target=work, daemon=True).start()
         return {"state": "running"}
 
+    def read_reactions(self):
+        """Start a read of the manifest's reaction sources; one at a time."""
+        manifest.require(self.data, "track", self.path)
+        with self.lock:
+            if self.reading.get("state") == "running":
+                return dict(self.reading)
+            self.reading = {"state": "running"}
+
+        def work():
+            try:
+                result = {"state": "done", "sources": actions.read_reactions(
+                    self.data, self.path, self.repo)}
+            except Exception as exc:  # the page shows it; the thread must not die silently
+                result = {"state": "failed", "error": str(exc)}
+            with self.lock:
+                self.reading = result
+
+        threading.Thread(target=work, daemon=True).start()
+        return {"state": "running"}
+
     # --- setup ---------------------------------------------------------------
 
     def save_godot(self, body):
@@ -504,7 +539,7 @@ class Desk(object):
     def connect_youtube(self, open_browser=webbrowser.open):
         """Run Google's consent flow in the background, as `--auth` does."""
         manifest.require(self.data, "track", self.path)
-        for name in TYPED_SECRETS:
+        for name in CLIENT_SECRETS:
             if vault.status(name)["source"] == "unset":
                 raise ValueError("set %s first" % name)
         with self.lock:
@@ -709,6 +744,11 @@ def make_handler(desk):
                 if url.path == "/api/job":
                     with desk.lock:
                         return self._send(200, dict(desk.job))
+                if url.path == "/api/reactions":
+                    with desk.lock:
+                        return self._send(200, dict(desk.reading))
+                if url.path == "/api/trail":
+                    return self._send(200, desk.trail(query.get("id", ""), query.get("as")))
                 if url.path == "/api/setup":
                     return self._send(200, desk.setup())
                 if url.path == "/api/runs":
@@ -764,6 +804,8 @@ def make_handler(desk):
                     return self._send(200, desk.steam(raw, period))
                 if url.path == "/api/youtube":
                     return self._send(200, desk.refresh_youtube())
+                if url.path == "/api/reactions":
+                    return self._send(200, desk.read_reactions())
                 try:
                     body = json.loads(raw or b"{}")
                 except ValueError:
