@@ -15,19 +15,6 @@ numbered by the session that filed it, then:
 - `done_when:` what can be checked: a test that passes, a file that exists
 - `after:` optional, the items that must be done first
 
-## Q-4.1. Reactions from plugins, and YouTube comments as the first
-
-- needs_user: no
-- ruling: D-013
-- done_when: a `madreel.reactions` entry point is found and run for each source the manifest lists; the YouTube comments source appends reactions linked to ledger records; tests cover a fake source and the YouTube reader on recorded responses
-
-## Q-4.2. A Trail screen and `madreel trail <id>`
-
-- needs_user: no
-- ruling: D-014
-- after: Q-4.1
-- done_when: one cut or one video shows its build, capture, cut version, posts, numbers over time and reactions on one timeline, on the desk and in the terminal
-
 ## Q-4.3. Edit lists: segments from captures, with plugin edit steps
 
 - needs_user: no
@@ -65,8 +52,29 @@ numbered by the session that filed it, then:
 - ruling: D-001
 - done_when: a skill drives capture, cut, post, track and report against a manifest
 
-## Q-2.1. See the desk's players play in a visible browser tab
+## Q-5.1. Read real YouTube comments once
 
-- needs_user: yes (an automation tab was hidden in sessions 2 and 3, so Chrome deferred every video)
-- ruling: D-009
-- done_when: a cut and a capture's preview play and scrub on the desk
+- needs_user: yes (an API key, and a posted video that has comments)
+- ruling: D-013, D-016
+- done_when: `madreel track reactions` has read a real video's comments and replies, and the answer, with names removed, replaces the hand-built one in `tests/test_reactions.py`
+
+## Q-5.2. A digest of what people said, kept when the comments go
+
+- needs_user: yes (D-018 for YouTube, and who reads the comments: a Claude API key, or an agent session)
+- ruling: D-017
+- after: D-018 for YouTube comments; another source need not wait
+- done_when: `madreel digest <record id>` writes one digest per video and read to a committed file, the trail shows it in place of comments that have gone, and the report can group hooks by it. A digest holds no comment text and no name, and nothing about who the commenters are (age, faith, politics, health and the like, which YouTube also forbids)
+
+A digest holds, each with how many comments it rests on:
+
+- sentiment, split by what it is about: the game, the video, the price or the wait
+- references: what is named, whether it is actual (a game, film, person, place, event) or cultural (a meme, a catchphrase, a genre, an era), and whether the comparison is praise or a complaint
+- intent: wishlisted, will buy, will not and why
+- questions: platform, release date, price, language, how it plays
+- requests and ideas
+- complaints and bugs seen in the footage
+- misreadings: what viewers took the game or the hook to be
+- moments: which second or scene people name
+- the hook: whether they repeat it, answer it or argue with it
+- languages the comments are in
+- how it was made: the dates covered, how many comments, and which model or person read them

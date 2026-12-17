@@ -102,6 +102,23 @@ matter to the owner, so session 4 keeps them under
 `<cuts>/.history/<name>/v<n>/`. The desk's History screen lists everything
 madreel did, newest first, filterable, from an append-only journal.
 
+**D-016. Comments are read with an API key, and madreel never asks for a
+consent that can write.** Session 5. Reading comments through OAuth takes the
+`youtube.force-ssl` scope, which also posts and deletes, while public comments
+need only an API key. Checked in Google's published API description (revision
+20261216) and on the `commentThreads.list` page. The key travels in a header,
+so it is in no address: a call with a wrong key came back "API key not valid",
+which shows the header is read. Comments held for review stay unread.
+
+**D-017. Comments are not kept; what they say is.** Owner, 2026-12-17, ruling
+on session 5's question. Comments stay in a folder git ignores, without names,
+and one not read again for 30 days is deleted, as session 5 built it: YouTube
+lets a tool keep data read without consent no longer than that (III.E.4.d). The
+exact words are not needed. What is kept for good is a digest of each video's
+comments: the sentiment, and the references people made, actual or cultural.
+The owner left the rest of the list to the session, and it is Q-5.2 on the
+roadmap. No digest is made from YouTube comments until D-018 is ruled.
+
 ## OPEN
 
 **D-015. One desk for several game repositories?**
@@ -111,6 +128,29 @@ once, or stay one desk per repository?
 
 Filed by session 2, whose plan asked it and got no answer, so its default
 (one desk per repository) holds. Nothing built since depends on the answer.
+
+**D-018. How may a digest be made from YouTube comments, when YouTube forbids
+it without an audit?**
+
+*In short:* apply to YouTube for the analytics use case that allows it, or
+leave YouTube comments out of digests?
+
+Filed by session 5 on the owner's ruling D-017. YouTube's developer policies
+say a client must not "access or use API Data to create new or derived data or
+metrics" (III.E.4.h). Since 1 June 2026 there is one exception, for audited
+developers who applied for it (III.L). Its page names sentiment read from
+comments as allowed, lets it be kept for 36 months, and still gives the comment
+text 30 days. The penalty it names is less quota or the end of API access. All
+read at the source on 2026-12-17.
+
+This session's recommendation is to apply, since the audit form is free to
+send (*asserted*), and to build the digest so that each source says whether it
+may be digested, with `youtube-comments` off until YouTube accepts. Two things
+the pages leave open: whether a list of themes and references counts as a
+"derived metric", and whether comment text may go to a language model's
+provider. The application should ask both. The same rule, read strictly, also
+touches the report's wishlists per 1,000 views, which divides Steam's number by
+YouTube's, so the application should name that too.
 
 ## PROPOSED
 

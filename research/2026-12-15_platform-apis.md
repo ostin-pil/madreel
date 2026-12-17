@@ -44,6 +44,31 @@ https://developers.google.com/youtube/analytics/channel_reports,
 https://developers.google.com/youtube/analytics/metrics,
 https://developers.google.com/youtube/analytics/data_model.
 
+**Comments** (added by session 5, 2026-12-17). `commentThreads.list` returns a
+video's public comments for an API key alone. Through OAuth it takes only
+`youtube.force-ssl`, which can also write, so the read-only consent madreel
+asks for does not reach it. A thread carries at most 5 of its replies, and
+`comments.list` with `parentId` gives the rest. Both cost 1 unit a call. *Read:*
+the API's discovery document (revision 20261216),
+https://developers.google.com/youtube/v3/docs/commentThreads/list,
+https://developers.google.com/youtube/v3/docs/commentThreads and
+https://developers.google.com/youtube/v3/determine_quota_cost.
+
+**How long data may be kept.** Data read without a user's consent, comments
+included: 30 calendar days, then delete it or read it again (III.E.4.d).
+Statistics read with consent, which is what `paths.metrics` holds, may be kept
+longer, while the tool checks every 30 days that the consent still stands
+(III.E.4.b). Running `track youtube` at least monthly does that. *Read:*
+https://developers.google.com/youtube/terms/developer-policies.
+
+**Deriving anything from YouTube's data** is forbidden (III.E.4.h) except to
+audited developers accepted for an analytics use case (III.L, from 1 June
+2026). For them, sentiment read from comments is named as allowed and may be
+kept 36 months, comment text still goes after 30 days, and viewers may not be
+profiled by protected attributes. Neither page says whether comment text may be
+sent to a language model's provider. *Read:* the page above and
+https://developers.google.com/youtube/terms/derived-metrics-policy.
+
 Not confirmed: which reports accept the `creatorContentType` dimension
 (`SHORTS`, `VIDEO_ON_DEMAND`, ...). madreel does not use it; the ledger already
 knows which records are Shorts.
